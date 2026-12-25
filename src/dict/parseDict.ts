@@ -48,16 +48,14 @@ function doParse<V>(
             }
         } else {
             // Same label detected
-            let bit = slice.loadBit() ? "1" : "0";
+            const bit = slice.loadBit() ? "1" : "0";
             prefixLength = slice.loadUint(Math.ceil(Math.log2(n + 1)));
-            for (let i = 0; i < prefixLength; i++) {
-                pp += bit;
-            }
+            pp += bit.repeat(prefixLength);
         }
     }
 
     if (n - prefixLength === 0) {
-        res.set(BigInt("0b" + pp), extractor(slice));
+        res.set(pp === "" ? 0n : BigInt("0b" + pp), extractor(slice));
     } else {
         let left = slice.loadRef();
         let right = slice.loadRef();

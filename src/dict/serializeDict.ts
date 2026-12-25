@@ -98,7 +98,8 @@ export function buildTree<T>(src: Map<bigint, T>, keyLength: number) {
     // Convert map keys
     let converted = new Map<string, T>();
     for (let k of Array.from(src.keys())) {
-        const padded = pad(k.toString(2), keyLength);
+        const padded =
+            keyLength === 0 && k === 0n ? "" : pad(k.toString(2), keyLength);
         converted.set(padded, src.get(k)!);
     }
 
