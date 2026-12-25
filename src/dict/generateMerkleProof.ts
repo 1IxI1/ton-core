@@ -14,88 +14,63 @@ function convertToPrunedBranch(c: Cell): Cell {
         .endCell({ exotic: true });
 }
 
+function readLabelLength(slice: Slice, remaining: number): number {
+    if (!slice.loadBit()) {
+        return readUnaryLength(slice);
+    }
+    if (slice.loadBit()) {
+        // hml_same stores the repeated bit before the length.
+        slice.skip(1);
+    }
+    return slice.loadUint(Math.ceil(Math.log2(remaining + 1)));
+}
+
 function doGenerateMerkleProof(
-    prefix: string,
-    slice: Slice,
-    n: number,
+    cell: Cell,
+    keyLength: number,
     keys: string[],
+    offset = 0,
 ): Cell {
-    // Reading label
-    const originalCell = slice.asCell();
-
-    if (keys.length == 0) {
-        // no keys to prove, prune the whole subdict
-        return convertToPrunedBranch(originalCell);
+    if (cell.isExotic) {
+        return cell;
+    }
+    if (keys.length === 0) {
+        return convertToPrunedBranch(cell);
     }
 
-    let lb0 = slice.loadBit() ? 1 : 0;
-    let prefixLength = 0;
-    let pp = prefix;
+    // All requested keys exist, so they already match the label on this edge.
+    const branch =
+        offset + readLabelLength(cell.beginParse(), keyLength - offset);
+    if (branch === keyLength) {
+        return cell;
+    }
 
-    if (lb0 === 0) {
-        // Short label detected
-
-        // Read
-        prefixLength = readUnaryLength(slice);
-
-        // Read prefix
-        for (let i = 0; i < prefixLength; i++) {
-            pp += slice.loadBit() ? "1" : "0";
-        }
-    } else {
-        let lb1 = slice.loadBit() ? 1 : 0;
-        if (lb1 === 0) {
-            // Long label detected
-            prefixLength = slice.loadUint(Math.ceil(Math.log2(n + 1)));
-            for (let i = 0; i < prefixLength; i++) {
-                pp += slice.loadBit() ? "1" : "0";
-            }
+    const leftKeys: string[] = [];
+    const rightKeys: string[] = [];
+    for (const key of keys) {
+        if (key[branch] === "0") {
+            leftKeys.push(key);
         } else {
-            // Same label detected
-            let bit = slice.loadBit() ? "1" : "0";
-            prefixLength = slice.loadUint(Math.ceil(Math.log2(n + 1)));
-            for (let i = 0; i < prefixLength; i++) {
-                pp += bit;
-            }
+            rightKeys.push(key);
         }
     }
 
-    if (n - prefixLength === 0) {
-        return originalCell;
-    } else {
-        let sl = originalCell.beginParse();
-        let left = sl.loadRef();
-        let right = sl.loadRef();
-        // NOTE: Left and right branches are implicitly contain prefixes '0' and '1'
-        if (!left.isExotic) {
-            const leftKeys = keys.filter((key) => {
-                return pp + "0" === key.slice(0, pp.length + 1);
-            });
-            left = doGenerateMerkleProof(
-                pp + "0",
-                left.beginParse(),
-                n - prefixLength - 1,
-                leftKeys,
-            );
-        }
-        if (!right.isExotic) {
-            const rightKeys = keys.filter((key) => {
-                return pp + "1" === key.slice(0, pp.length + 1);
-            });
-            right = doGenerateMerkleProof(
-                pp + "1",
-                right.beginParse(),
-                n - prefixLength - 1,
-                rightKeys,
-            );
-        }
-
-        return beginCell()
-            .storeSlice(sl)
-            .storeRef(left)
-            .storeRef(right)
-            .endCell();
+    const left = doGenerateMerkleProof(
+        cell.refs[0],
+        keyLength,
+        leftKeys,
+        branch + 1,
+    );
+    const right = doGenerateMerkleProof(
+        cell.refs[1],
+        keyLength,
+        rightKeys,
+        branch + 1,
+    );
+    if (left === cell.refs[0] && right === cell.refs[1]) {
+        return cell;
     }
+    return new Cell({ bits: cell.bits, refs: [left, right] });
 }
 
 export function generateMerkleProofDirect<K extends DictionaryKeyTypes, V>(
@@ -110,10 +85,9 @@ export function generateMerkleProofDirect<K extends DictionaryKeyTypes, V>(
             );
         }
     });
-    const s = beginCell().storeDictDirect(dict).asSlice();
+    const root = beginCell().storeDictDirect(dict, keyObject).endCell();
     return doGenerateMerkleProof(
-        "",
-        s,
+        root,
         keyObject.bits,
         keys.map((key) =>
             keyObject.serialize(key).toString(2).padStart(keyObject.bits, "0"),
