@@ -53,7 +53,7 @@ export function loadMasterchainStateExtra(cs: Slice): MasterchainStateExtra {
     const config = Dictionary.loadDirect(
         Dictionary.Keys.Int(32),
         Dictionary.Values.Cell(),
-        configRoot.isExotic ? null : configRoot,
+        configRoot.isExotic ? null : configRoot.beginParse(),
     );
 
     // Skip the referenced validator info and block history.

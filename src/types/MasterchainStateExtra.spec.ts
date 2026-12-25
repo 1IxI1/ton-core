@@ -5,6 +5,17 @@ import { loadMasterchainStateExtra } from "./MasterchainStateExtra";
 import { loadShardStateUnsplit } from "./ShardStateUnsplit";
 
 describe("MasterchainStateExtra", () => {
+    it("reads the config from a shard state loaded by another SDK instance", () => {
+        const proof = Cell.fromBase64(require("./__testdata__/configProof"));
+        jest.isolateModules(() => {
+            const other =
+                require("./ShardStateUnsplit") as typeof import("./ShardStateUnsplit");
+            const { extras } = other.loadShardStateUnsplit(proof.beginParse());
+            expect(extras?.config.size).toBe(30);
+            expect(extras?.globalBalance.other?.get(239)).toBe(666666666666n);
+        });
+    });
+
     it("should read the config and all global balances from a shard state proof", () => {
         const proof = Cell.fromBase64(require("./__testdata__/configProof"));
         const { extras } = loadShardStateUnsplit(proof.beginParse());
