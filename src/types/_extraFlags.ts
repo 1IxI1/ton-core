@@ -7,7 +7,7 @@
  */
 
 export type InternalMessageFlags = {
-    /** TL-B extra_flags. Takes precedence over ihrFee on plain objects. */
+    /** TL-B extra_flags. Assign 0n to reset. Takes precedence over ihrFee on plain objects. */
     extraFlags?: bigint;
     /** @deprecated Legacy name for extra_flags. Use extraFlags instead. */
     ihrFee: bigint;
@@ -16,7 +16,7 @@ export type InternalMessageFlags = {
 // Keep ihrFee as the only enumerable copy so legacy assignments and spreads
 // continue to work even after the flags have been changed.
 const extraFlags = {
-    configurable: true,
+    configurable: false,
     enumerable: false,
     get(this: InternalMessageFlags) {
         return this.ihrFee;

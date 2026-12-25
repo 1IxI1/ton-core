@@ -95,6 +95,8 @@ function testHeader<T extends CommonMessageInfo | CommonMessageInfoRelaxed>(
         }
         expectHeader(original, 7n);
         expect(Object.keys(info)).toEqual(Object.keys(original));
+        expect(Reflect.deleteProperty(info, "extraFlags")).toBe(false);
+        expect(info.extraFlags).toBe(3n);
         info.extraFlags = 0n;
         expect(info.ihrFee).toBe(0n);
         info.ihrFee += 1n;
