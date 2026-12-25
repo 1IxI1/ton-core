@@ -8,36 +8,49 @@
 
 import { TupleItem } from "./tuple";
 
+function toSafeInteger(value: bigint, alt: string) {
+    const result = Number(value);
+    if (!Number.isSafeInteger(result)) {
+        throw new TypeError(
+            `${value} is out of safe integer range. Use ${alt} instead`,
+        );
+    }
+    return result;
+}
+
 export class TupleReader {
     private readonly items: TupleItem[];
+    private offset = 0;
 
     constructor(items: TupleItem[]) {
         this.items = [...items];
     }
 
     get remaining() {
-        return this.items.length;
+        return this.items.length - this.offset;
     }
 
     peek() {
-        if (this.items.length === 0) {
+        if (this.remaining === 0) {
             throw Error("EOF");
         }
-        return this.items[0];
+        return this.items[this.offset];
     }
 
     pop() {
-        if (this.items.length === 0) {
-            throw Error("EOF");
-        }
-        let res = this.items[0];
-        this.items.splice(0, 1);
+        const res = this.peek();
+        this.offset++;
         return res;
     }
 
     skip(num: number = 1) {
-        for (let i = 0; i < num; i++) {
-            this.pop();
+        // Match repeated pop() calls, including consuming the rest before EOF.
+        if (num > this.remaining) {
+            this.offset = this.items.length;
+            throw Error("EOF");
+        }
+        if (num > 0) {
+            this.offset += Math.ceil(num);
         }
         return this;
     }
@@ -62,30 +75,21 @@ export class TupleReader {
     }
 
     readNumber() {
-        return Number(this.readBigNumber());
+        return toSafeInteger(this.readBigNumber(), "readBigNumber");
     }
 
     readNumberOpt() {
-        let r = this.readBigNumberOpt();
-        if (r !== null) {
-            return Number(r);
-        } else {
-            return null;
-        }
+        const value = this.readBigNumberOpt();
+        return value === null ? null : toSafeInteger(value, "readBigNumberOpt");
     }
 
     readBoolean() {
-        let res = this.readNumber();
-        return res === 0 ? false : true;
+        return this.readBigNumber() !== 0n;
     }
 
     readBooleanOpt() {
-        let res = this.readNumberOpt();
-        if (res !== null) {
-            return res === 0 ? false : true;
-        } else {
-            return null;
-        }
+        const value = this.readBigNumberOpt();
+        return value === null ? null : value !== 0n;
     }
 
     readAddress() {
@@ -152,39 +156,42 @@ export class TupleReader {
         return new TupleReader(popped.items);
     }
 
-    private static readLispList(reader: TupleReader | null) {
-        const result: TupleItem[] = [];
-
-        let tail = reader;
-        while (tail !== null) {
-            var head = tail.pop();
-            if (
-                tail.items.length === 0 ||
-                (tail.items[0].type !== "tuple" &&
-                    tail.items[0].type !== "null")
-            ) {
-                throw Error(
-                    "Lisp list consists only from (any, tuple) elements and ends with null",
-                );
-            }
-
-            tail = tail.readTupleOpt();
-            result.push(head);
+    private static lispTail(item: TupleItem | undefined) {
+        if (item?.type !== "tuple" && item?.type !== "null") {
+            throw Error(
+                "Lisp list consists only from (any, tuple) elements and ends with null",
+            );
         }
+        return item;
+    }
 
+    private static readLispList(tail: TupleItem, result: TupleItem[] = []) {
+        if (tail.type !== "tuple" && tail.type !== "null") {
+            throw Error("Not a tuple");
+        }
+        while (tail.type === "tuple") {
+            if (tail.items.length === 0) {
+                throw Error("EOF");
+            }
+            result.push(tail.items[0]);
+            tail = TupleReader.lispTail(tail.items[1]);
+        }
         return result;
     }
 
     readLispListDirect(): TupleItem[] {
-        if (this.items.length === 1 && this.items[0].type === "null") {
+        const head = this.pop();
+        if (this.remaining === 0 && head.type === "null") {
             return [];
         }
 
-        return TupleReader.readLispList(this);
+        const tail = TupleReader.lispTail(this.items[this.offset]);
+        this.offset++;
+        return TupleReader.readLispList(tail, [head]);
     }
 
     readLispList() {
-        return TupleReader.readLispList(this.readTupleOpt());
+        return TupleReader.readLispList(this.pop());
     }
 
     readBuffer() {
