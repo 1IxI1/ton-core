@@ -88,6 +88,24 @@ describe("OutList encoding", () => {
         .storeRef(newCode)
         .endCell();
 
+    it("captures the last action before the writer is reused", () => {
+        const currency = { coins: 42n };
+        const write = storeOutList([
+            actions[0],
+            {
+                type: "reserve",
+                mode: ReserveMode.AT_MOST_THIS_AMOUNT,
+                currency,
+            },
+        ]);
+        for (const amount of [100n, 0n]) {
+            currency.coins = amount;
+            expect(beginCell().store(write).endCell().equals(reserve)).toBe(
+                true,
+            );
+        }
+    });
+
     it.each([
         { count: 0, expected: empty },
         { count: 1, expected: library },

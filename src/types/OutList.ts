@@ -181,20 +181,22 @@ out_list$_ {n:#} prev:^(OutList n) action:OutAction
   = OutList (n + 1);
  */
 export function storeOutList(actions: OutAction[]) {
-    const last = actions.length - 1;
-    let prev = Cell.EMPTY;
-    for (let i = 0; i < last; i++) {
-        prev = beginCell()
-            .storeRef(prev)
-            .store(storeOutAction(actions[i]))
+    // Capture every action now so a reusable writer is independent of later edits.
+    let root = Cell.EMPTY;
+    for (const action of actions) {
+        root = beginCell()
+            .storeRef(root)
+            .store(storeOutAction(action))
             .endCell();
     }
 
-    // The last action goes directly into the destination builder.
-    const root = last >= 0 ? storeOutAction(actions[last]) : null;
     return (builder: Builder) => {
-        if (root) {
-            builder.storeRef(prev).store(root);
+        if (root === Cell.EMPTY) {
+            return;
+        }
+        builder.storeBits(root.bits);
+        for (const ref of root.refs) {
+            builder.storeRef(ref);
         }
     };
 }
