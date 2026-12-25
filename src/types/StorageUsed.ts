@@ -17,15 +17,29 @@ export type StorageUsed = {
     bits: bigint;
 };
 
+// VarUInteger 7 uses a three-bit length, but permits at most six bytes.
+const MAX_COUNTER = (1n << 48n) - 1n;
+
+function loadCounter(cs: Slice): bigint {
+    const bytes = cs.loadUint(3);
+    if (bytes === 7) {
+        throw new Error("Invalid StorageUsed counter length: 7 bytes");
+    }
+    return cs.loadUintBig(bytes * 8);
+}
+
 export function loadStorageUsed(cs: Slice): StorageUsed {
     return {
-        cells: cs.loadVarUintBig(3),
-        bits: cs.loadVarUintBig(3),
+        cells: loadCounter(cs),
+        bits: loadCounter(cs),
     };
 }
 
 export function storeStorageUsed(src: StorageUsed) {
     return (builder: Builder) => {
+        if (src.cells > MAX_COUNTER || src.bits > MAX_COUNTER) {
+            throw new Error("StorageUsed counters must fit in 6 bytes");
+        }
         builder.storeVarUint(src.cells, 3);
         builder.storeVarUint(src.bits, 3);
     };

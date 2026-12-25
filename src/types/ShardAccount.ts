@@ -6,7 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { beginCell, Builder } from "../boc/Builder";
+import { Builder, beginCell } from "../boc/Builder";
+import { Cell } from "../boc/Cell";
+import { CellType } from "../boc/CellType";
 import { Slice } from "../boc/Slice";
 import { Maybe } from "../utils/maybe";
 import { Account, loadAccount, storeAccount } from "./Account";
@@ -17,6 +19,8 @@ import { Account, loadAccount, storeAccount } from "./Account";
 
 export type ShardAccount = {
     account?: Maybe<Account>;
+    /** Used only when account is undefined. Set account to null to write account_none. */
+    prunedAccountRef?: Cell;
     lastTransactionHash: bigint;
     lastTransactionLt: bigint;
 };
@@ -31,11 +35,15 @@ export function loadShardAccount(slice: Slice): ShardAccount {
         }
     }
 
-    return {
+    const result: ShardAccount = {
         account,
         lastTransactionHash: slice.loadUintBig(256),
         lastTransactionLt: slice.loadUintBig(64),
     };
+    if (accountRef.type === CellType.PrunedBranch) {
+        result.prunedAccountRef = accountRef;
+    }
+    return result;
 }
 
 export function storeShardAccount(src: ShardAccount) {
@@ -44,6 +52,11 @@ export function storeShardAccount(src: ShardAccount) {
             builder.storeRef(
                 beginCell().storeBit(true).store(storeAccount(src.account)),
             );
+        } else if (src.account === undefined && src.prunedAccountRef) {
+            if (src.prunedAccountRef.type !== CellType.PrunedBranch) {
+                throw new Error("Expected a pruned account reference");
+            }
+            builder.storeRef(src.prunedAccountRef);
         } else {
             builder.storeRef(beginCell().storeBit(false));
         }
