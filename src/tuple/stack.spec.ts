@@ -8,6 +8,8 @@
 
 import { beginCell } from "../boc/Builder";
 import { Cell } from "../boc/Cell";
+import { TupleBuilder } from "./builder";
+import { TupleReader } from "./reader";
 import {
     parseTuple,
     parseTupleItem,
@@ -58,6 +60,31 @@ describe("TVM stack", () => {
         }));
         const stack: TupleItem[] = [...items, { type: "tuple", items }];
         expect(parseTuple(serializeTuple(stack))).toEqual(stack);
+    });
+
+    it.each([
+        "readBuffer",
+        "readBufferOpt",
+    ] as const)("%s returns independent bytes for identical slices in a BoC", (method) => {
+        const bytes = Buffer.from([0x12, 0x34]);
+        const builder = new TupleBuilder();
+        builder.writeBuffer(bytes);
+        builder.writeBuffer(bytes);
+        const boc = serializeTuple(builder.build()).toBoc();
+        const original = Buffer.from(boc);
+        const stack = parseTuple(Cell.fromBoc(boc)[0]);
+        const reader = new TupleReader(stack);
+
+        const first = reader[method]()!;
+        first.reverse();
+        expect(first).toEqual(Buffer.from([0x34, 0x12]));
+        expect(reader[method]()).toEqual(bytes);
+        expect(boc).toEqual(original);
+        expect(serializeTuple(stack).toBoc()).toEqual(original);
+    });
+
+    it("returns null for an absent optional buffer", () => {
+        expect(new TupleReader([{ type: "null" }]).readBufferOpt()).toBeNull();
     });
 
     it("extracts only the requested bits and refs from a partial slice", () => {

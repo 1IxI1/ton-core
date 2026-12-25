@@ -195,7 +195,8 @@ export class TupleReader {
         if (s.remainingBits % 8 !== 0) {
             throw Error("Not a buffer");
         }
-        return s.loadBuffer(s.remainingBits / 8);
+        // The BoC may share the same cell between several stack items.
+        return Buffer.from(s.loadBuffer(s.remainingBits / 8));
     }
 
     readBufferOpt() {
@@ -205,7 +206,7 @@ export class TupleReader {
             if (s.remainingRefs !== 0 || s.remainingBits % 8 !== 0) {
                 throw Error("Not a buffer");
             }
-            return s.loadBuffer(s.remainingBits / 8);
+            return Buffer.from(s.loadBuffer(s.remainingBits / 8));
         } else {
             return null;
         }
