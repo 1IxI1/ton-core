@@ -6,8 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { bitsToPaddedBuffer } from "./utils/paddedBits";
 import { inspectSymbol } from "../inspect";
+import { bitsToPaddedBuffer } from "./utils/paddedBits";
 
 /**
  * BitString is a class that represents a bitstring in a buffer with a specified offset and length
@@ -72,9 +72,10 @@ export class BitString {
             throw new Error(`Index ${index} < 0 is out of bounds`);
         }
 
-        // Calculcate offsets
-        let byteIndex = (this._offset + index) >> 3;
-        let bitIndex = 7 - ((this._offset + index) % 8); // NOTE: We are using big endian
+        // Bit offsets can exceed the signed 32-bit range of bitwise shifts.
+        const offset = this._offset + index;
+        const byteIndex = Math.floor(offset / 8);
+        const bitIndex = 7 - (offset % 8); // NOTE: We are using big endian
 
         // Return the bit
         return (this._data[byteIndex] & (1 << bitIndex)) !== 0;
@@ -141,9 +142,8 @@ export class BitString {
         }
 
         // Create substring
-        let start = (this._offset + offset) >> 3;
-        let end = start + (length >> 3);
-        return this._data.subarray(start, end);
+        const start = (this._offset + offset) / 8;
+        return this._data.subarray(start, start + length / 8);
     }
 
     /**
@@ -168,6 +168,13 @@ export class BitString {
      * @returns formatted bits as a string
      */
     toString(): string {
+        if (this._offset % 8 === 0 && this._length % 8 === 0) {
+            const start = this._offset / 8;
+            return this._data
+                .toString("hex", start, start + this._length / 8)
+                .toUpperCase();
+        }
+
         const padded = bitsToPaddedBuffer(this);
 
         if (this._length % 4 === 0) {
