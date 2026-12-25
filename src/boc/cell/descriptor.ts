@@ -44,8 +44,11 @@ export function getRepr(
     repr[reprCursor++] = getBitsDescriptor(originalBits);
 
     // Write bits
-    bitsToPaddedBuffer(bits).copy(repr, reprCursor);
-    reprCursor += bitsLen;
+    if (bitsLen > 0) {
+        const data = bits.subbuffer(0, bits.length) ?? bitsToPaddedBuffer(bits);
+        data.copy(repr, reprCursor);
+        reprCursor += bitsLen;
+    }
 
     // Write refs
     for (const c of refs) {
