@@ -153,6 +153,7 @@ export {
     loadStateInit,
     storeStateInit,
 } from "./StateInit";
+export type { StorageExtraInfo } from "./StorageExtraInfo";
 export {
     StorageInfo,
     loadStorageInfo,
