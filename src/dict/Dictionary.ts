@@ -487,84 +487,48 @@ function createAddressKey(): DictionaryKey<Address> {
     };
 }
 
+function checkKeyRange(src: bigint, bits: number, signed: boolean) {
+    if (typeof src !== "bigint") {
+        throw Error("Key is not a bigint");
+    }
+    if (!Number.isSafeInteger(bits) || bits < 0 || bits > 1023) {
+        throw Error(`Invalid key bit length: ${bits}`);
+    }
+    if (!signed && src < 0n) {
+        throw Error("Key is negative: " + src);
+    }
+    // Both conversions truncate, so check that the input fits its own type first.
+    const value = signed ? BigInt.asIntN(bits, src) : BigInt.asUintN(bits, src);
+    if (value !== src) {
+        throw Error(`Key is out of range for ${bits} bits: ${src}`);
+    }
+}
+
 function createBigIntKey(bits: number): DictionaryKey<bigint> {
     return {
         bits,
         serialize: (src) => {
-            if (typeof src !== "bigint") {
-                throw Error("Key is not a bigint");
-            }
-            return beginCell()
-                .storeInt(src, bits)
-                .endCell()
-                .beginParse()
-                .loadUintBig(bits);
+            checkKeyRange(src, bits, true);
+            return BigInt.asUintN(bits, src);
         },
         parse: (src) => {
-            return beginCell()
-                .storeUint(src, bits)
-                .endCell()
-                .beginParse()
-                .loadIntBig(bits);
-        },
-    };
-}
-
-function createIntKey(bits: number): DictionaryKey<number> {
-    return {
-        bits: bits,
-        serialize: (src) => {
-            if (typeof src !== "number") {
-                throw Error("Key is not a number");
-            }
-            if (!Number.isSafeInteger(src)) {
-                throw Error("Key is not a safe integer: " + src);
-            }
-            return beginCell()
-                .storeInt(src, bits)
-                .endCell()
-                .beginParse()
-                .loadUintBig(bits);
-        },
-        parse: (src) => {
-            return beginCell()
-                .storeUint(src, bits)
-                .endCell()
-                .beginParse()
-                .loadInt(bits);
+            checkKeyRange(src, bits, false);
+            return BigInt.asIntN(bits, src);
         },
     };
 }
 
 function createBigUintKey(bits: number): DictionaryKey<bigint> {
-    return {
-        bits,
-        serialize: (src) => {
-            if (typeof src !== "bigint") {
-                throw Error("Key is not a bigint");
-            }
-            if (src < 0) {
-                throw Error("Key is negative: " + src);
-            }
-            return beginCell()
-                .storeUint(src, bits)
-                .endCell()
-                .beginParse()
-                .loadUintBig(bits);
-        },
-        parse: (src) => {
-            return beginCell()
-                .storeUint(src, bits)
-                .endCell()
-                .beginParse()
-                .loadUintBig(bits);
-        },
+    const checked = (src: bigint) => {
+        checkKeyRange(src, bits, false);
+        return src;
     };
+    return { bits, serialize: checked, parse: checked };
 }
 
-function createUintKey(bits: number): DictionaryKey<number> {
+function createNumberKey(key: DictionaryKey<bigint>): DictionaryKey<number> {
     return {
-        bits,
+        bits: key.bits,
         serialize: (src) => {
             if (typeof src !== "number") {
                 throw Error("Key is not a number");
@@ -572,25 +536,27 @@ function createUintKey(bits: number): DictionaryKey<number> {
             if (!Number.isSafeInteger(src)) {
                 throw Error("Key is not a safe integer: " + src);
             }
-            if (src < 0) {
-                throw Error("Key is negative: " + src);
-            }
-            return beginCell()
-                .storeUint(src, bits)
-                .endCell()
-                .beginParse()
-                .loadUintBig(bits);
+            return key.serialize(BigInt(src));
         },
         parse: (src) => {
-            return Number(
-                beginCell()
-                    .storeUint(src, bits)
-                    .endCell()
-                    .beginParse()
-                    .loadUint(bits),
-            );
+            const value = key.parse(src);
+            const result = Number(value);
+            if (!Number.isSafeInteger(result)) {
+                throw new TypeError(
+                    `${value} is out of safe integer range. Use a bigint key instead`,
+                );
+            }
+            return result;
         },
     };
+}
+
+function createIntKey(bits: number): DictionaryKey<number> {
+    return createNumberKey(createBigIntKey(bits));
+}
+
+function createUintKey(bits: number): DictionaryKey<number> {
+    return createNumberKey(createBigUintKey(bits));
 }
 
 function createBufferKey(bytes: number): DictionaryKey<Buffer> {
@@ -601,7 +567,7 @@ function createBufferKey(bytes: number): DictionaryKey<Buffer> {
                 throw Error("Key is not a buffer");
             }
             return beginCell()
-                .storeBuffer(src)
+                .storeBuffer(src, bytes)
                 .endCell()
                 .beginParse()
                 .loadUintBig(bytes * 8);
@@ -620,8 +586,14 @@ function createBitStringKey(bits: number): DictionaryKey<BitString> {
     return {
         bits,
         serialize: (src) => {
-            if (!BitString.isBitString(src))
+            if (!BitString.isBitString(src)) {
                 throw Error("Key is not a BitString");
+            }
+            if (src.length !== bits) {
+                throw Error(
+                    `BitString length ${src.length} is not equal to ${bits}`,
+                );
+            }
             return beginCell()
                 .storeBits(src)
                 .endCell()
