@@ -12,6 +12,31 @@ import { bitsForNumber } from "../utils/bitsForNumber";
 import { Maybe } from "../utils/maybe";
 import { BitString } from "./BitString";
 
+function checkUint(value: bigint | number, bits: number) {
+    if (bits < 0 || !Number.isSafeInteger(bits)) {
+        throw Error(`invalid bit length. Got ${bits}`);
+    }
+
+    const v = BigInt(value);
+    if (bits === 0 && v !== 0n) {
+        throw Error(`value is not zero for ${bits} bits. Got ${value}`);
+    }
+
+    const bound = 1n << BigInt(bits);
+    if (v < 0 || v >= bound) {
+        throw Error(`bitLength is too small for a value ${value}. Got ${bits}`);
+    }
+    return v;
+}
+
+function checkIntRange(value: bigint | number, bits: number) {
+    const bound = 1n << (BigInt(bits) - 1n);
+    if (value < -bound || value >= bound) {
+        throw Error(`value is out of range for ${bits} bits. Got ${value}`);
+    }
+    return bound;
+}
+
 /**
  * Class for building bit strings
  */
@@ -108,28 +133,16 @@ export class BitBuilder {
      * @param bits number of bits to write
      */
     writeUint(value: bigint | number, bits: number) {
-        if (bits < 0 || !Number.isSafeInteger(bits)) {
-            throw Error(`invalid bit length. Got ${bits}`);
-        }
-
-        const v = BigInt(value);
-
-        if (bits === 0) {
-            if (v !== 0n) {
-                throw Error(`value is not zero for ${bits} bits. Got ${value}`);
-            } else {
-                return;
-            }
-        }
-
-        const vBits = 1n << BigInt(bits);
-        if (v < 0 || v >= vBits) {
-            throw Error(
-                `bitLength is too small for a value ${value}. Got ${bits}`,
-            );
-        }
-
+        const v = checkUint(value, bits);
         this._checkCapacity(bits);
+        this._writeUintUnchecked(v, bits);
+    }
+
+    // Both the value and the space for the whole field have been checked.
+    private _writeUintUnchecked(v: bigint, bits: number) {
+        if (bits === 0) {
+            return;
+        }
 
         const tillByte = 8 - (this._length % 8);
         if (tillByte > 0) {
@@ -196,10 +209,8 @@ export class BitBuilder {
         }
 
         // Check input
-        let vBits = 1n << (BigInt(bits) - 1n);
-        if (v < -vBits || v >= vBits) {
-            throw Error(`value is out of range for ${bits} bits. Got ${value}`);
-        }
+        const vBits = checkIntRange(value, bits);
+        this._checkCapacity(bits);
 
         // Write sign
         if (v < 0) {
@@ -211,6 +222,12 @@ export class BitBuilder {
 
         // Write value
         this.writeUint(v, bits - 1);
+    }
+
+    private _writeVarSize(sizeBytes: number, bits: number) {
+        const size = checkUint(sizeBytes, bits);
+        this._checkCapacity(bits + sizeBytes * 8);
+        this._writeUintUnchecked(size, bits);
     }
 
     /**
@@ -239,7 +256,7 @@ export class BitBuilder {
         const sizeBits = sizeBytes * 8;
 
         // Write size
-        this.writeUint(sizeBytes, bits);
+        this._writeVarSize(sizeBytes, bits);
 
         // Write number
         this.writeUint(v, sizeBits);
@@ -269,7 +286,7 @@ export class BitBuilder {
         const sizeBits = sizeBytes * 8;
 
         // Write size
-        this.writeUint(sizeBytes, bits);
+        this._writeVarSize(sizeBytes, bits);
 
         // Write number
         this.writeInt(v, sizeBits);
@@ -294,20 +311,30 @@ export class BitBuilder {
             return;
         }
 
-        // Is Internal Address
+        // Check fields in wire order so a later overflow cannot mask a range error.
         if (Address.isAddress(address)) {
-            this.writeUint(2, 2); // Internal address
-            this.writeUint(0, 1); // No anycast
-            this.writeInt(address.workChain, 8);
+            this._checkCapacity(2 + 1);
+            const workChain = BigInt(address.workChain);
+            checkIntRange(address.workChain, 8);
+            this._checkCapacity(2 + 1 + 8 + 256);
+
+            this._writeUintUnchecked(0b100n, 3); // Internal address, no anycast
+            this.writeInt(workChain, 8);
             this.writeBuffer(address.hash);
             return;
         }
 
         // Is External Address
         if (ExternalAddress.isAddress(address)) {
-            this.writeUint(1, 2); // External address
-            this.writeUint(address.bits, 9);
-            this.writeUint(address.value, address.bits);
+            this._checkCapacity(2);
+            const length = checkUint(address.bits, 9);
+            this._checkCapacity(2 + 9);
+            const value = checkUint(address.value, address.bits);
+            this._checkCapacity(2 + 9 + address.bits);
+
+            this._writeUintUnchecked(1n, 2); // External address
+            this._writeUintUnchecked(length, 9);
+            this._writeUintUnchecked(value, address.bits);
             return;
         }
 
