@@ -130,7 +130,7 @@ export class BitReader {
      * @returns read value as number
      */
     loadUint(bits: number): number {
-        return this._toSafeInteger(this.loadUintBig(bits), "loadUintBig");
+        return this._toSafeInteger(this._loadInteger(bits), "loadUintBig");
     }
 
     /**
@@ -139,9 +139,7 @@ export class BitReader {
      * @returns read value as bigint
      */
     loadUintBig(bits: number): bigint {
-        let loaded = this.preloadUintBig(bits);
-        this._offset += bits;
-        return loaded;
+        return BigInt(this._loadInteger(bits));
     }
 
     /**
@@ -151,7 +149,7 @@ export class BitReader {
      */
     preloadUint(bits: number): number {
         return this._toSafeInteger(
-            this._preloadUint(bits, this._offset),
+            this._preloadInteger(bits, this._offset),
             "preloadUintBig",
         );
     }
@@ -168,12 +166,10 @@ export class BitReader {
     /**
      * Load int value
      * @param bits int bits
-     * @returns read value as bigint
+     * @returns read value as number
      */
     loadInt(bits: number): number {
-        let res = this._preloadInt(bits, this._offset);
-        this._offset += bits;
-        return this._toSafeInteger(res, "loadUintBig");
+        return this._toSafeInteger(this._loadInteger(bits, true), "loadIntBig");
     }
 
     /**
@@ -182,19 +178,17 @@ export class BitReader {
      * @returns read value as bigint
      */
     loadIntBig(bits: number): bigint {
-        let res = this._preloadInt(bits, this._offset);
-        this._offset += bits;
-        return res;
+        return BigInt(this._loadInteger(bits, true));
     }
 
     /**
      * Preload int value
      * @param bits int bits
-     * @returns read value as bigint
+     * @returns read value as number
      */
     preloadInt(bits: number): number {
         return this._toSafeInteger(
-            this._preloadInt(bits, this._offset),
+            this._preloadInteger(bits, this._offset, true),
             "preloadIntBig",
         );
     }
@@ -211,12 +205,12 @@ export class BitReader {
     /**
      * Load varuint value
      * @param bits number of bits to read the size
-     * @returns read value as bigint
+     * @returns read value as number
      */
     loadVarUint(bits: number): number {
-        let size = Number(this.loadUint(bits));
+        const size = this.loadUint(bits);
         return this._toSafeInteger(
-            this.loadUintBig(size * 8),
+            this._loadInteger(size * 8),
             "loadVarUintBig",
         );
     }
@@ -227,19 +221,19 @@ export class BitReader {
      * @returns read value as bigint
      */
     loadVarUintBig(bits: number): bigint {
-        let size = Number(this.loadUint(bits));
+        const size = this.loadUint(bits);
         return this.loadUintBig(size * 8);
     }
 
     /**
      * Preload varuint value
      * @param bits number of bits to read the size
-     * @returns read value as bigint
+     * @returns read value as number
      */
     preloadVarUint(bits: number): number {
-        let size = Number(this._preloadUint(bits, this._offset));
+        const size = Number(this._preloadInteger(bits, this._offset));
         return this._toSafeInteger(
-            this._preloadUint(size * 8, this._offset + bits),
+            this._preloadInteger(size * 8, this._offset + bits),
             "preloadVarUintBig",
         );
     }
@@ -250,18 +244,21 @@ export class BitReader {
      * @returns read value as bigint
      */
     preloadVarUintBig(bits: number): bigint {
-        let size = Number(this._preloadUint(bits, this._offset));
+        const size = Number(this._preloadInteger(bits, this._offset));
         return this._preloadUint(size * 8, this._offset + bits);
     }
 
     /**
      * Load varint value
      * @param bits number of bits to read the size
-     * @returns read value as bigint
+     * @returns read value as number
      */
     loadVarInt(bits: number): number {
-        let size = Number(this.loadUint(bits));
-        return this._toSafeInteger(this.loadIntBig(size * 8), "loadVarIntBig");
+        const size = this.loadUint(bits);
+        return this._toSafeInteger(
+            this._loadInteger(size * 8, true),
+            "loadVarIntBig",
+        );
     }
 
     /**
@@ -270,19 +267,19 @@ export class BitReader {
      * @returns read value as bigint
      */
     loadVarIntBig(bits: number): bigint {
-        let size = Number(this.loadUint(bits));
+        const size = this.loadUint(bits);
         return this.loadIntBig(size * 8);
     }
 
     /**
      * Preload varint value
      * @param bits number of bits to read the size
-     * @returns read value as bigint
+     * @returns read value as number
      */
     preloadVarInt(bits: number): number {
-        let size = Number(this._preloadUint(bits, this._offset));
+        const size = Number(this._preloadInteger(bits, this._offset));
         return this._toSafeInteger(
-            this._preloadInt(size * 8, this._offset + bits),
+            this._preloadInteger(size * 8, this._offset + bits, true),
             "preloadVarIntBig",
         );
     }
@@ -293,7 +290,7 @@ export class BitReader {
      * @returns read value as bigint
      */
     preloadVarIntBig(bits: number): bigint {
-        let size = Number(this._preloadUint(bits, this._offset));
+        const size = Number(this._preloadInteger(bits, this._offset));
         return this._preloadInt(size * 8, this._offset + bits);
     }
 
@@ -425,46 +422,55 @@ export class BitReader {
         return new BitReader(this._bits, this._offset);
     }
 
-    /**
-     * Preload int from specific offset
-     * @param bits bits to preload
-     * @param offset offset to start from
-     * @returns read value as bigint
-     */
-    private _preloadInt(bits: number, offset: number): bigint {
-        if (bits == 0) {
-            return 0n;
-        }
-        let sign = this._bits.at(offset);
-        let res = 0n;
-        for (let i = 0; i < bits - 1; i++) {
-            if (this._bits.at(offset + 1 + i)) {
-                res += 1n << BigInt(bits - i - 1 - 1);
-            }
-        }
-        if (sign) {
-            res = res - (1n << BigInt(bits - 1));
-        }
-        return res;
+    private _loadInteger(bits: number, signed = false): number | bigint {
+        const value = this._preloadInteger(bits, this._offset, signed);
+        this._offset += bits;
+        return value;
     }
 
-    /**
-     * Preload uint from specific offset
-     * @param bits bits to preload
-     * @param offset offset to start from
-     * @returns read value as bigint
-     */
+    private _preloadInteger(
+        bits: number,
+        offset: number,
+        signed = false,
+    ): number | bigint {
+        if (bits <= 53) {
+            return this._preloadSmall(bits, offset, signed);
+        }
+
+        // Read the leading partial word first so every following shift is 32 bits.
+        const first = bits % 32 || 32;
+        let value = BigInt(this._preloadSmall(first, offset));
+        for (let i = first; i < bits; i += 32) {
+            value = (value << 32n) | BigInt(this._preloadSmall(32, offset + i));
+        }
+        return signed ? BigInt.asIntN(bits, value) : value;
+    }
+
+    // Multiplication keeps all 53 bits of precision, unlike bitwise shifts.
+    private _preloadSmall(
+        bits: number,
+        offset: number,
+        signed = false,
+    ): number {
+        let value = 0;
+        let i = 0;
+        if (signed && bits > 0) {
+            // The sign bit has weight -1 before appending the remaining bits.
+            value = this._bits.at(offset) ? -1 : 0;
+            i = 1;
+        }
+        for (; i < bits; i++) {
+            value = value * 2 + Number(this._bits.at(offset + i));
+        }
+        return value;
+    }
+
+    private _preloadInt(bits: number, offset: number): bigint {
+        return BigInt(this._preloadInteger(bits, offset, true));
+    }
+
     private _preloadUint(bits: number, offset: number): bigint {
-        if (bits == 0) {
-            return 0n;
-        }
-        let res = 0n;
-        for (let i = 0; i < bits; i++) {
-            if (this._bits.at(offset + i)) {
-                res += 1n << BigInt(bits - i - 1);
-            }
-        }
-        return res;
+        return BigInt(this._preloadInteger(bits, offset));
     }
 
     private _preloadBuffer(bytes: number, offset: number): Buffer {
@@ -551,11 +557,11 @@ export class BitReader {
         return new ExternalAddress(value, bits);
     }
 
-    private _toSafeInteger(src: bigint, alt: string) {
-        if (
-            BigInt(Number.MAX_SAFE_INTEGER) < src ||
-            src < BigInt(Number.MIN_SAFE_INTEGER)
-        ) {
+    private _toSafeInteger(src: number | bigint, alt: string) {
+        if (typeof src === "number") {
+            return src; // Only fields of at most 53 bits arrive as numbers.
+        }
+        if (src > Number.MAX_SAFE_INTEGER || src < Number.MIN_SAFE_INTEGER) {
             throw new TypeError(
                 `${src} is out of safe integer range. Use ${alt} instead`,
             );
