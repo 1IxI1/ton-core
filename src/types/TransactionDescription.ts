@@ -258,13 +258,50 @@ export function loadTransactionDescription(
             installed,
         };
     }
+    if (type === 0x06) {
+        return {
+            type: "merge-prepare",
+            splitInfo: loadSplitMergeInfo(slice),
+            storagePhase: loadTransactionStoragePhase(slice),
+            aborted: slice.loadBit(),
+        };
+    }
+    if (type === 0x07) {
+        return {
+            type: "merge-install",
+            splitInfo: loadSplitMergeInfo(slice),
+            prepareTransaction: loadTransaction(slice.loadRef().beginParse()),
+            storagePhase: slice.loadBit()
+                ? loadTransactionStoragePhase(slice)
+                : undefined,
+            creditPhase: slice.loadBit()
+                ? loadTransactionCreditPhase(slice)
+                : undefined,
+            computePhase: loadTransactionComputePhase(slice),
+            actionPhase: slice.loadBit()
+                ? loadTransactionActionPhase(slice.loadRef().beginParse())
+                : undefined,
+            aborted: slice.loadBit(),
+            destroyed: slice.loadBit(),
+        };
+    }
 
     throw Error(`Unsupported transaction description type ${type}`);
 }
 
+function storeMaybeActionPhase(
+    builder: Builder,
+    phase: Maybe<TransactionActionPhase>,
+) {
+    builder.storeMaybeRef(
+        phase && beginCell().store(storeTransactionActionPhase(phase)),
+    );
+}
+
 export function storeTransactionDescription(src: TransactionDescription) {
     return (builder: Builder) => {
-        if (src.type === "generic") {
+        const type = src.type;
+        if (type === "generic") {
             builder.storeUint(0x00, 4);
             builder.storeBit(src.creditFirst);
             if (src.storagePhase) {
@@ -280,16 +317,7 @@ export function storeTransactionDescription(src: TransactionDescription) {
                 builder.storeBit(false);
             }
             builder.store(storeTransactionComputePhase(src.computePhase));
-            if (src.actionPhase) {
-                builder.storeBit(true);
-                builder.storeRef(
-                    beginCell().store(
-                        storeTransactionActionPhase(src.actionPhase),
-                    ),
-                );
-            } else {
-                builder.storeBit(false);
-            }
+            storeMaybeActionPhase(builder, src.actionPhase);
             builder.storeBit(src.aborted);
             if (src.bouncePhase) {
                 builder.storeBit(true);
@@ -298,26 +326,17 @@ export function storeTransactionDescription(src: TransactionDescription) {
                 builder.storeBit(false);
             }
             builder.storeBit(src.destroyed);
-        } else if (src.type === "storage") {
+        } else if (type === "storage") {
             builder.storeUint(0x01, 4);
             builder.store(storeTransactionsStoragePhase(src.storagePhase));
-        } else if (src.type === "tick-tock") {
+        } else if (type === "tick-tock") {
             builder.storeUint(src.isTock ? 0x03 : 0x02, 4);
             builder.store(storeTransactionsStoragePhase(src.storagePhase));
             builder.store(storeTransactionComputePhase(src.computePhase));
-            if (src.actionPhase) {
-                builder.storeBit(true);
-                builder.storeRef(
-                    beginCell().store(
-                        storeTransactionActionPhase(src.actionPhase),
-                    ),
-                );
-            } else {
-                builder.storeBit(false);
-            }
+            storeMaybeActionPhase(builder, src.actionPhase);
             builder.storeBit(src.aborted);
             builder.storeBit(src.destroyed);
-        } else if (src.type === "split-prepare") {
+        } else if (type === "split-prepare") {
             builder.storeUint(0x04, 4);
             builder.store(storeSplitMergeInfo(src.splitInfo));
             if (src.storagePhase) {
@@ -327,23 +346,40 @@ export function storeTransactionDescription(src: TransactionDescription) {
                 builder.storeBit(false);
             }
             builder.store(storeTransactionComputePhase(src.computePhase));
-            if (src.actionPhase) {
-                builder.storeBit(true);
-                builder.store(storeTransactionActionPhase(src.actionPhase));
-            } else {
-                builder.storeBit(false);
-            }
+            storeMaybeActionPhase(builder, src.actionPhase);
             builder.storeBit(src.aborted);
             builder.storeBit(src.destroyed);
-        } else if (src.type === "split-install") {
+        } else if (type === "split-install") {
             builder.storeUint(0x05, 4);
             builder.store(storeSplitMergeInfo(src.splitInfo));
             builder.storeRef(
                 beginCell().store(storeTransaction(src.prepareTransaction)),
             );
             builder.storeBit(src.installed);
+        } else if (type === "merge-prepare") {
+            builder.storeUint(0x06, 4);
+            builder.store(storeSplitMergeInfo(src.splitInfo));
+            builder.store(storeTransactionsStoragePhase(src.storagePhase));
+            builder.storeBit(src.aborted);
+        } else if (type === "merge-install") {
+            builder.storeUint(0x07, 4);
+            builder.store(storeSplitMergeInfo(src.splitInfo));
+            builder.storeRef(
+                beginCell().store(storeTransaction(src.prepareTransaction)),
+            );
+            builder.storeMaybeWritable(
+                src.storagePhase &&
+                    storeTransactionsStoragePhase(src.storagePhase),
+            );
+            builder.storeMaybeWritable(
+                src.creditPhase && storeTransactionCreditPhase(src.creditPhase),
+            );
+            builder.store(storeTransactionComputePhase(src.computePhase));
+            storeMaybeActionPhase(builder, src.actionPhase);
+            builder.storeBit(src.aborted);
+            builder.storeBit(src.destroyed);
         } else {
-            throw Error(`Unsupported transaction description type ${src.type}`);
+            throw Error(`Unsupported transaction description type ${type}`);
         }
     };
 }
