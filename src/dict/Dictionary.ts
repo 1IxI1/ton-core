@@ -226,11 +226,7 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
         key?: Maybe<DictionaryKey<K>>,
         value?: Maybe<DictionaryValue<V>>,
     ): Dictionary<K, V> {
-        if (key && value) {
-            return new Dictionary<K, V>(new Map(), key, value);
-        } else {
-            return new Dictionary<K, V>(new Map(), null, null);
-        }
+        return new Dictionary<K, V>(new Map(), key ?? null, value ?? null);
     }
 
     /**
@@ -285,7 +281,7 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
         } else {
             slice = sc;
         }
-        let values = parseDict(slice, key.bits, value.parse);
+        let values = parseDict(slice, key.bits, value.parse.bind(value));
         let prepare = new Map<string, V>();
         for (let [k, v] of values) {
             prepare.set(serializeInternalKey(key.parse(k)), v);
@@ -389,7 +385,7 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
             serializeDict(
                 prepared,
                 resolvedKey.bits,
-                resolvedValue.serialize,
+                resolvedValue.serialize.bind(resolvedValue),
                 dd,
             );
             builder.storeRef(dd.endCell());
@@ -431,7 +427,7 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
         serializeDict(
             prepared,
             resolvedKey.bits,
-            resolvedValue.serialize,
+            resolvedValue.serialize.bind(resolvedValue),
             builder,
         );
     }
@@ -760,8 +756,8 @@ function createDictionaryValue<K extends DictionaryKeyTypes, V>(
     value: DictionaryValue<V>,
 ): DictionaryValue<Dictionary<K, V>> {
     return {
-        serialize: (src, buidler) => {
-            src.store(buidler);
+        serialize: (src, builder) => {
+            src.store(builder, key, value);
         },
         parse: (src) => {
             let dict = Dictionary.load(key, value, src);
