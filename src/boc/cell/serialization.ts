@@ -29,7 +29,14 @@ function getHashesCountFromMask(mask: number) {
     return n + 1; // 1 repr + up to 3 higher hashes
 }
 
-function readCell(reader: BitReader, sizeBytes: number) {
+type CellRecord = {
+    bits: BitString;
+    refs: number[];
+    exotic: boolean;
+    result: Cell | null;
+};
+
+function readCell(reader: BitReader, sizeBytes: number): CellRecord {
     // D1
     const d1 = reader.loadUint(8);
     const refsCount = d1 % 8;
@@ -71,6 +78,7 @@ function readCell(reader: BitReader, sizeBytes: number) {
         bits,
         refs,
         exotic,
+        result: null,
     };
 }
 
@@ -84,6 +92,14 @@ function calcCellSize(cell: Cell, sizeBytes: number) {
 
 export function parseBoc(src: Buffer) {
     let reader = new BitReader(new BitString(src, 0, src.length * 8));
+
+    // The index, cell data and checksum are byte-aligned in all BOC formats.
+    function readView(bytes: number) {
+        const start = reader.offset / 8;
+        reader.skip(bytes * 8);
+        return src.subarray(start, start + bytes);
+    }
+
     let magic = reader.loadUint(32);
     if (magic === 0x68ff65f3) {
         let size = reader.loadUint(8);
@@ -92,8 +108,8 @@ export function parseBoc(src: Buffer) {
         let roots = reader.loadUint(size * 8); // Must be 1
         let absent = reader.loadUint(size * 8);
         let totalCellSize = reader.loadUint(offBytes * 8);
-        let index = reader.loadBuffer(cells * offBytes);
-        let cellData = reader.loadBuffer(totalCellSize);
+        let index = readView(cells * offBytes);
+        let cellData = readView(totalCellSize);
         return {
             size,
             offBytes,
@@ -112,9 +128,9 @@ export function parseBoc(src: Buffer) {
         let roots = reader.loadUint(size * 8); // Must be 1
         let absent = reader.loadUint(size * 8);
         let totalCellSize = reader.loadUint(offBytes * 8);
-        let index = reader.loadBuffer(cells * offBytes);
-        let cellData = reader.loadBuffer(totalCellSize);
-        let crc32 = reader.loadBuffer(4);
+        let index = readView(cells * offBytes);
+        let cellData = readView(totalCellSize);
+        let crc32 = readView(4);
         if (!crc32c(src.subarray(0, src.length - 4)).equals(crc32)) {
             throw Error("Invalid CRC32C");
         }
@@ -146,11 +162,11 @@ export function parseBoc(src: Buffer) {
         }
         let index: Buffer | null = null;
         if (hasIdx) {
-            index = reader.loadBuffer(cells * offBytes);
+            index = readView(cells * offBytes);
         }
-        let cellData = reader.loadBuffer(totalCellSize);
+        let cellData = readView(totalCellSize);
         if (hasCrc32c) {
-            let crc32 = reader.loadBuffer(4);
+            let crc32 = readView(4);
             if (!crc32c(src.subarray(0, src.length - 4)).equals(crc32)) {
                 throw Error("Invalid CRC32C");
             }
@@ -176,45 +192,42 @@ export function deserializeBoc(src: Buffer) {
     // Parse BOC
     //
 
-    let boc = parseBoc(src);
-    let reader = new BitReader(
-        new BitString(boc.cellData, 0, boc.cellData.length * 8),
+    const boc = parseBoc(src);
+    // All cell bit strings share this copy so the caller can reuse src.
+    const cellData = Buffer.from(boc.cellData);
+    const reader = new BitReader(
+        new BitString(cellData, 0, cellData.length * 8),
     );
 
     //
     // Load cells
     //
 
-    let cells: {
-        bits: BitString;
-        refs: number[];
-        exotic: boolean;
-        result: Cell | null;
-    }[] = [];
+    const cells: CellRecord[] = [];
     for (let i = 0; i < boc.cells; i++) {
-        let cll = readCell(reader, boc.size);
-        cells.push({ ...cll, result: null });
+        cells.push(readCell(reader, boc.size));
     }
 
     //
     // Build cells
     //
 
+    // Cell copies its references, so we can reuse this array for each record.
+    const refs: Cell[] = [];
     for (let i = cells.length - 1; i >= 0; i--) {
-        if (cells[i].result) {
-            throw Error("Impossible");
-        }
-        let refs: Cell[] = [];
-        for (let r of cells[i].refs) {
-            if (!cells[r].result) {
+        const cell = cells[i];
+        refs.length = 0;
+        for (const r of cell.refs) {
+            const ref = cells[r].result;
+            if (!ref) {
                 throw Error("Invalid BOC file");
             }
-            refs.push(cells[r].result!);
+            refs.push(ref);
         }
-        cells[i].result = new Cell({
-            bits: cells[i].bits,
+        cell.result = new Cell({
+            bits: cell.bits,
             refs,
-            exotic: cells[i].exotic,
+            exotic: cell.exotic,
         });
     }
 
