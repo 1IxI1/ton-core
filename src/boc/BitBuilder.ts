@@ -93,6 +93,22 @@ export class BitBuilder {
             throw Error(`invalid bit length. Got ${bits}`);
         }
 
+        // Write aligned bytes (e.g. BoC descriptors) without converting to bigint.
+        const hasSpace = this._length + bits <= this._buffer.length * 8;
+        if (
+            bits === 8 &&
+            this._length % 8 === 0 &&
+            typeof value === "number" &&
+            Number.isInteger(value) &&
+            value >= 0 &&
+            value <= 0xff &&
+            hasSpace
+        ) {
+            this._buffer[this._length / 8] = value;
+            this._length += 8;
+            return;
+        }
+
         const v = BigInt(value);
 
         if (bits === 0) {
@@ -110,7 +126,7 @@ export class BitBuilder {
             );
         }
 
-        if (this._length + bits > this._buffer.length * 8) {
+        if (!hasSpace) {
             throw new Error("BitBuilder overflow");
         }
 
@@ -229,7 +245,7 @@ export class BitBuilder {
     }
 
     /**
-     * Write var int value, used for serializing coins
+     * Write a signed variable-length integer using the fewest whole bytes.
      * @param value value to write as bigint or number
      * @param bits header bits to write size
      */
@@ -247,8 +263,7 @@ export class BitBuilder {
         }
 
         // Calculate size
-        let v2 = v > 0 ? v : -v;
-        const sizeBytes = Math.ceil((v2.toString(2).length + 1) / 8); // Fastest way in most environments
+        const sizeBytes = Math.ceil(bitsForNumber(v, "int") / 8);
         const sizeBits = sizeBytes * 8;
 
         // Write size

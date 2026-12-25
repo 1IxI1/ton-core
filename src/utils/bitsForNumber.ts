@@ -19,8 +19,9 @@ export function bitsForNumber(
             return 1;
         }
 
-        let v2 = v > 0 ? v : -v;
-        return v2.toString(2).length + 1 /* Sign bit */;
+        // Inverting a negative value turns its sign extension into leading zeros.
+        const unsigned = v < 0n ? ~v : v;
+        return unsigned.toString(2).length + 1 /* Sign bit */;
     } else if (mode === "uint") {
         if (v < 0) {
             throw Error(`value is negative. Got ${src}`);
