@@ -10,7 +10,7 @@ import { beginCell, Builder } from "../Builder";
 import { Cell } from "../Cell";
 import { Slice } from "../Slice";
 
-function readBuffer(slice: Slice) {
+function readStringChunk(slice: Slice) {
     // Check consistency
     if (slice.remainingBits % 8 !== 0) {
         throw new Error(`Invalid string length: ${slice.remainingBits}`);
@@ -19,24 +19,22 @@ function readBuffer(slice: Slice) {
         throw new Error(`invalid number of refs: ${slice.remainingRefs}`);
     }
 
-    // Read string
-    let res: Buffer;
-    if (slice.remainingBits === 0) {
-        res = Buffer.alloc(0);
-    } else {
-        res = slice.loadBuffer(slice.remainingBits / 8);
-    }
-
-    // Read tail
-    if (slice.remainingRefs === 1) {
-        res = Buffer.concat([res, readBuffer(slice.loadRef().beginParse())]);
-    }
-
-    return res;
+    return slice.loadBuffer(slice.remainingBits / 8);
 }
 
 export function readString(slice: Slice) {
-    return readBuffer(slice).toString();
+    const head = readStringChunk(slice);
+    if (slice.remainingRefs === 0) {
+        return head.toString();
+    }
+
+    // A UTF-8 character can span cells, so decode the chunks together.
+    const chunks = [head];
+    while (slice.remainingRefs > 0) {
+        slice = slice.loadRef().beginParse();
+        chunks.push(readStringChunk(slice));
+    }
+    return Buffer.concat(chunks).toString();
 }
 
 function writeBuffer(src: Buffer, builder: Builder) {
