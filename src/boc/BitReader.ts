@@ -503,6 +503,8 @@ export class BitReader {
 
         // Apply rewrite prefix if present
         if (rewrite_depth !== undefined && rewrite_pfx !== undefined) {
+            // A byte-aligned hash can be a view into the source cell.
+            hash = Buffer.from(hash);
             let pfx = Number(rewrite_pfx);
             let byteIndex = 0;
             let bitIndex = 0;
