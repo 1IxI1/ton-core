@@ -8,6 +8,7 @@
 
 import { inspect } from "node:util";
 import { beginCell } from "./Builder";
+import { Cell } from "./Cell";
 
 describe("Cell inspection", () => {
     const tail = beginCell().storeUint(0xcc, 8).endCell();
@@ -28,6 +29,25 @@ describe("Cell inspection", () => {
     it("uses the remaining depth when nested in another object", () => {
         expect(inspect({ root }, { depth: 0 })).toContain("[Cell]");
         expect(inspect({ root }, { depth: 1 })).toContain("x{AA} [refs: 2]");
+    });
+
+    it("formats references from another SDK version", () => {
+        // Model an older cell's public API without sharing the Cell prototype.
+        const foreign = {
+            type: child.type,
+            isExotic: child.isExotic,
+            bits: child.bits,
+            refs: child.refs,
+            mask: child.mask,
+            depth: child.depth,
+            hash: child.hash,
+            toString: child.toString.bind(child),
+        } as Cell;
+        const mixed = new Cell({ refs: [foreign] });
+        expect(inspect(mixed, { depth: 0 })).toBe("x{} [refs: 1]");
+        expect(inspect(mixed, { depth: 1 })).toBe("x{}\n x{BB} [refs: 1]");
+        expect(inspect(mixed, { depth: null })).toBe("x{}\n x{BB}\n  x{CC}");
+        expect(mixed.toString()).toBe("x{}\n x{BB}\n  x{CC}");
     });
 
     it("preserves full inspection and explicit string formatting", () => {

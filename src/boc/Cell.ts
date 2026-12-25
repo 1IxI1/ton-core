@@ -209,32 +209,7 @@ export class Cell {
      * @returns string representation
      */
     toString(indent?: string): string {
-        return this.format(indent || "", Infinity);
-    }
-
-    private format(indent: string, depth: number): string {
-        if (depth < 0) {
-            return "[Cell]";
-        }
-
-        let t = "x";
-        if (this.isExotic) {
-            if (this.type === CellType.MerkleProof) {
-                t = "p";
-            } else if (this.type === CellType.MerkleUpdate) {
-                t = "u";
-            } else if (this.type === CellType.PrunedBranch) {
-                t = "p";
-            }
-        }
-        let s = indent + t + "{" + this.bits.toString() + "}";
-        if (depth === 0 && this.refs.length > 0) {
-            return s + ` [refs: ${this.refs.length}]`;
-        }
-        for (const ref of this.refs) {
-            s += "\n" + ref.format(indent + " ", depth - 1);
-        }
-        return s;
+        return formatCell(this, indent || "", Infinity);
     }
 
     /**
@@ -254,5 +229,29 @@ export class Cell {
     }
 
     private [inspectSymbol] = (depth: number | null) =>
-        this.format("", depth ?? Infinity);
+        formatCell(this, "", depth ?? Infinity);
+}
+
+function formatCell(cell: Cell, indent: string, depth: number): string {
+    if (depth < 0) {
+        return "[Cell]";
+    }
+
+    let prefix = "x";
+    if (
+        cell.type === CellType.MerkleProof ||
+        cell.type === CellType.PrunedBranch
+    ) {
+        prefix = "p";
+    } else if (cell.type === CellType.MerkleUpdate) {
+        prefix = "u";
+    }
+    let result = indent + prefix + "{" + cell.bits.toString() + "}";
+    if (depth === 0 && cell.refs.length > 0) {
+        return result + ` [refs: ${cell.refs.length}]`;
+    }
+    for (const ref of cell.refs) {
+        result += "\n" + formatCell(ref, indent + " ", depth - 1);
+    }
+    return result;
 }
