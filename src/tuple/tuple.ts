@@ -125,9 +125,19 @@ export function parseTupleItem(cs: Slice): TupleItem {
         let endBits = cs.loadUint(10);
         let startRefs = cs.loadUint(3);
         let endRefs = cs.loadUint(3);
+        const cell = cs.loadRef();
+        if (
+            !cell.isExotic &&
+            startBits === 0 &&
+            endBits === cell.bits.length &&
+            startRefs === 0 &&
+            endRefs === cell.refs.length
+        ) {
+            return { type: "slice", cell };
+        }
 
-        // Copy to new cell
-        let rs = cs.loadRef().beginParse();
+        // Copy a partial slice to a new cell
+        let rs = cell.beginParse();
         rs.skip(startBits);
         let dt = rs.loadBits(endBits - startBits);
 
@@ -150,16 +160,15 @@ export function parseTupleItem(cs: Slice): TupleItem {
         let length = cs.loadUint(16);
         let items: TupleItem[] = [];
         if (length > 1) {
-            let head: Slice = cs.loadRef().beginParse();
-            let tail: Slice = cs.loadRef().beginParse();
-            items.unshift(parseTupleItem(tail));
-            for (let i = 0; i < length - 2; i++) {
-                let ohead = head;
-                head = ohead.loadRef().beginParse();
-                tail = ohead.loadRef().beginParse();
-                items.unshift(parseTupleItem(tail));
+            // Each head points to a shorter tuple, except VmTupleRef 1,
+            // which points directly to the first value.
+            for (let i = length; i > 1; i--) {
+                const head = cs.loadRef().beginParse();
+                items.push(parseTupleItem(cs.loadRef().beginParse()));
+                cs = head;
             }
-            items.unshift(parseTupleItem(head));
+            items.push(parseTupleItem(cs));
+            items.reverse();
         } else if (length === 1) {
             items.push(parseTupleItem(cs.loadRef().beginParse()));
         }
@@ -178,24 +187,22 @@ export function parseTupleItem(cs: Slice): TupleItem {
 // vm_stk_nil#_ = VmStackList 0;
 //
 
-function serializeTupleTail(src: TupleItem[], builder: Builder) {
-    if (src.length > 0) {
-        // rest:^(VmStackList n)
-        let tail = beginCell();
-        serializeTupleTail(src.slice(0, src.length - 1), tail);
-        builder.storeRef(tail.endCell());
-
-        // tos
-        serializeTupleItem(src[src.length - 1], builder);
-    }
-}
-
 export function serializeTuple(src: TupleItem[]) {
-    let builder = beginCell();
-    builder.storeUint(src.length, 24);
-    let r = [...src];
-    serializeTupleTail(r, builder);
-    return builder.endCell();
+    const depth = src.length;
+    const root = beginCell().storeUint(depth, 24);
+    if (depth === 0) {
+        return root.endCell();
+    }
+
+    // Build from the bottom up, storing the top item inline after the depth.
+    let rest = Cell.EMPTY;
+    for (let i = 0; i < depth; i++) {
+        const node = i === depth - 1 ? root : beginCell();
+        node.storeRef(rest);
+        serializeTupleItem(src[i], node);
+        rest = node.endCell();
+    }
+    return rest;
 }
 
 export function parseTuple(src: Cell): TupleItem[] {
@@ -204,8 +211,8 @@ export function parseTuple(src: Cell): TupleItem[] {
     let size = cs.loadUint(24);
     for (let i = 0; i < size; i++) {
         let next = cs.loadRef();
-        res.unshift(parseTupleItem(cs));
+        res.push(parseTupleItem(cs));
         cs = next.beginParse();
     }
-    return res;
+    return res.reverse();
 }
