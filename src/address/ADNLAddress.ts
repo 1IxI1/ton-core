@@ -31,8 +31,8 @@ export class ADNLAddress {
     }
 
     static parseRaw(src: string) {
-        const data = Buffer.from(src, "base64");
-        return new ADNLAddress(data);
+        const encoding = /^[0-9a-fA-F]{64}$/.test(src) ? "hex" : "base64";
+        return new ADNLAddress(Buffer.from(src, encoding));
     }
 
     readonly address: Buffer;
