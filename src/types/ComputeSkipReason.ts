@@ -6,15 +6,20 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-// Source: https://github.com/ton-blockchain/ton/blob/24dc184a2ea67f9c47042b4104bbb4d82289fac1/crypto/block/block.tlb#L306
+// Source: https://docs.ton.org/foundations/phases#compute-phase
 //  cskip_no_state$00 = ComputeSkipReason;
 //  cskip_bad_state$01 = ComputeSkipReason;
 //  cskip_no_gas$10 = ComputeSkipReason;
+//  cskip_suspended$110 = ComputeSkipReason;
 
 import { Builder } from "../boc/Builder";
 import { Slice } from "../boc/Slice";
 
-export type ComputeSkipReason = "no-state" | "bad-state" | "no-gas";
+export type ComputeSkipReason =
+    | "no-state"
+    | "bad-state"
+    | "no-gas"
+    | "suspended";
 
 export function loadComputeSkipReason(slice: Slice): ComputeSkipReason {
     let reason = slice.loadUint(2);
@@ -24,8 +29,10 @@ export function loadComputeSkipReason(slice: Slice): ComputeSkipReason {
         return "bad-state";
     } else if (reason === 0x02) {
         return "no-gas";
+    } else if (!slice.loadBit()) {
+        return "suspended";
     }
-    throw new Error(`Unknown ComputeSkipReason: ${reason}`);
+    throw new Error("Unknown ComputeSkipReason: 0b111");
 }
 
 export function storeComputeSkipReason(src: ComputeSkipReason) {
@@ -36,6 +43,8 @@ export function storeComputeSkipReason(src: ComputeSkipReason) {
             builder.storeUint(0x01, 2);
         } else if (src === "no-gas") {
             builder.storeUint(0x02, 2);
+        } else if (src === "suspended") {
+            builder.storeUint(0b110, 3);
         } else {
             throw new Error(`Unknown ComputeSkipReason: ${src}`);
         }

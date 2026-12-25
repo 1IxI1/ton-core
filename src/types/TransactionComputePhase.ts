@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { beginCell, Builder } from "../boc/Builder";
+import { Builder, beginCell } from "../boc/Builder";
 import { Slice } from "../boc/Slice";
 import { Maybe } from "../utils/maybe";
 import {
@@ -72,7 +72,7 @@ export function loadTransactionComputePhase(
     let gasUsed = vmState.loadVarUintBig(3);
     let gasLimit = vmState.loadVarUintBig(3);
     let gasCredit = vmState.loadBit() ? vmState.loadVarUintBig(2) : undefined;
-    let mode = vmState.loadUint(8);
+    let mode = vmState.loadInt(8);
     let exitCode = vmState.loadInt(32);
     let exitArg = vmState.loadBit() ? vmState.loadInt(32) : undefined;
     let vmSteps = vmState.loadUint(32);
@@ -117,7 +117,7 @@ export function storeTransactionComputePhase(src: TransactionComputePhase) {
                         ? b.storeBit(1).storeVarUint(src.gasCredit, 2)
                         : b.storeBit(0),
                 )
-                .storeUint(src.mode, 8)
+                .storeInt(src.mode, 8)
                 .storeInt(src.exitCode, 32)
                 .store((b) =>
                     src.exitArg !== undefined && src.exitArg !== null
