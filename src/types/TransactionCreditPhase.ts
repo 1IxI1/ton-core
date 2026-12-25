@@ -20,8 +20,22 @@ import {
 //   credit:CurrencyCollection = TrCreditPhase;
 
 export type TransactionCreditPhase = {
+    /** Takes precedence when both spellings are supplied, including null. */
+    dueFeesCollected?: Maybe<bigint>;
+    /** @deprecated Use dueFeesCollected instead. */
     dueFeesColelcted?: Maybe<bigint>;
     credit: CurrencyCollection;
+};
+
+// Keep the original enumerable field so spreading a parsed phase copies only one value.
+const dueFeesCollectedAlias = {
+    configurable: true,
+    get(this: TransactionCreditPhase) {
+        return this.dueFeesColelcted;
+    },
+    set(this: TransactionCreditPhase, value: Maybe<bigint>) {
+        this.dueFeesColelcted = value;
+    },
 };
 
 export function loadTransactionCreditPhase(
@@ -29,23 +43,20 @@ export function loadTransactionCreditPhase(
 ): TransactionCreditPhase {
     const dueFeesColelcted = slice.loadBit() ? slice.loadCoins() : undefined;
     const credit = loadCurrencyCollection(slice);
-    return {
-        dueFeesColelcted,
-        credit,
-    };
+    return Object.defineProperty(
+        { dueFeesColelcted, credit },
+        "dueFeesCollected",
+        dueFeesCollectedAlias,
+    );
 }
 
 export function storeTransactionCreditPhase(src: TransactionCreditPhase) {
     return (builder: Builder) => {
-        if (
-            src.dueFeesColelcted === null ||
-            src.dueFeesColelcted === undefined
-        ) {
-            builder.storeBit(false);
-        } else {
-            builder.storeBit(true);
-            builder.storeCoins(src.dueFeesColelcted);
-        }
+        builder.storeMaybeCoins(
+            "dueFeesCollected" in src
+                ? src.dueFeesCollected
+                : src.dueFeesColelcted,
+        );
         builder.store(storeCurrencyCollection(src.credit));
     };
 }
