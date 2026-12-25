@@ -6,24 +6,28 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-export function findCommonPrefix(src: string[], startPos = 0) {
-    // Corner cases
-    if (src.length === 0) {
+export function findCommonPrefix(
+    src: string[],
+    startPos = 0,
+    from = 0,
+    to = src.length,
+) {
+    if (from >= to) {
         return "";
     }
 
-    let r = src[0].slice(startPos);
+    const first = src[from];
+    if (to - from === 1) {
+        return first.slice(startPos);
+    }
 
-    for (let i = 1; i < src.length; i++) {
-        const s = src[i];
-        while (s.indexOf(r, startPos) !== startPos) {
-            r = r.substring(0, r.length - 1);
-
-            if (r === "") {
-                return r;
+    for (let pos = startPos; pos < first.length; pos++) {
+        const code = first.charCodeAt(pos);
+        for (let i = from + 1; i < to; i++) {
+            if (src[i].charCodeAt(pos) !== code) {
+                return first.slice(startPos, pos);
             }
         }
     }
-
-    return r;
+    return first.slice(startPos);
 }

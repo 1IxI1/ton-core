@@ -13,13 +13,6 @@ import { findCommonPrefix } from "./utils/findCommonPrefix";
 // Tree Build
 //
 
-function pad(src: string, size: number) {
-    while (src.length < size) {
-        src = "0" + src;
-    }
-    return src;
-}
-
 type Node<T> =
     | {
           type: "fork";
@@ -36,74 +29,57 @@ type Edge<T> = {
     node: Node<T>;
 };
 
-function removePrefixMap<T>(src: Map<string, T>, length: number) {
-    if (length === 0) {
-        return src;
-    } else {
-        let res = new Map<string, T>();
-        for (let k of src.keys()) {
-            let d = src.get(k)!;
-            res.set(k.slice(length), d);
-        }
-        return res;
-    }
-}
-
-function forkMap<T>(src: Map<string, T>, prefixLen: number) {
-    if (src.size === 0) {
-        throw Error("Internal inconsistency");
-    }
-    let left = new Map<string, T>();
-    let right = new Map<string, T>();
-    for (let [k, d] of src.entries()) {
-        if (k[prefixLen] === "0") {
-            left.set(k, d);
-        } else {
-            right.set(k, d);
-        }
-    }
-    if (left.size === 0) {
-        throw Error("Internal inconsistency. Left emtpy.");
-    }
-    if (right.size === 0) {
-        throw Error("Internal inconsistency. Right emtpy.");
-    }
-    return { left, right };
-}
-
-function buildNode<T>(src: Map<string, T>, prefixLen: number): Node<T> {
-    if (src.size === 0) {
-        throw Error("Internal inconsistency");
-    }
-    if (src.size === 1) {
-        return { type: "leaf", value: Array.from(src.values())[0] };
-    }
-    let { left, right } = forkMap(src, prefixLen);
-    return {
-        type: "fork",
-        left: buildEdge(left, prefixLen + 1),
-        right: buildEdge(right, prefixLen + 1),
-    };
-}
-
-function buildEdge<T>(src: Map<string, T>, prefixLen = 0): Edge<T> {
-    if (src.size === 0) {
-        throw Error("Internal inconsistency");
-    }
-    const label = findCommonPrefix(Array.from(src.keys()), prefixLen);
-    return { label, node: buildNode(src, label.length + prefixLen) };
+function swap<T>(src: T[], i: number, j: number) {
+    const tmp = src[i];
+    src[i] = src[j];
+    src[j] = tmp;
 }
 
 export function buildTree<T>(src: Map<bigint, T>, keyLength: number) {
-    // Convert map keys
-    let converted = new Map<string, T>();
-    for (let k of Array.from(src.keys())) {
-        const padded = pad(k.toString(2), keyLength);
-        converted.set(padded, src.get(k)!);
+    if (src.size === 0) {
+        throw Error("Internal inconsistency");
     }
 
-    // Calculate root label
-    return buildEdge(converted);
+    const keys: string[] = [];
+    const values: T[] = [];
+    for (const [key, value] of src) {
+        keys.push(key.toString(2).padStart(keyLength, "0"));
+        values.push(value);
+    }
+
+    function buildEdge(from: number, to: number, prefixLen: number): Edge<T> {
+        const label = findCommonPrefix(keys, prefixLen, from, to);
+        if (to - from === 1) {
+            return { label, node: { type: "leaf", value: values[from] } };
+        }
+
+        // Partition [from, to) in place on the bit immediately after the label.
+        const bit = prefixLen + label.length;
+        let split = from;
+        for (let i = from; i < to; i++) {
+            if (keys[i][bit] === "0") {
+                if (i !== split) {
+                    swap(keys, split, i);
+                    swap(values, split, i);
+                }
+                split++;
+            }
+        }
+        if (split === from || split === to) {
+            throw Error("Internal inconsistency. Empty branch.");
+        }
+
+        return {
+            label,
+            node: {
+                type: "fork",
+                left: buildEdge(from, split, bit + 1),
+                right: buildEdge(split, to, bit + 1),
+            },
+        };
+    }
+
+    return buildEdge(0, keys.length, 0);
 }
 
 //
