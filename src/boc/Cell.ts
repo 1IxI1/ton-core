@@ -209,7 +209,14 @@ export class Cell {
      * @returns string representation
      */
     toString(indent?: string): string {
-        let id = indent || "";
+        return this.format(indent || "", Infinity);
+    }
+
+    private format(indent: string, depth: number): string {
+        if (depth < 0) {
+            return "[Cell]";
+        }
+
         let t = "x";
         if (this.isExotic) {
             if (this.type === CellType.MerkleProof) {
@@ -220,11 +227,12 @@ export class Cell {
                 t = "p";
             }
         }
-        let s =
-            id + (this.isExotic ? t : "x") + "{" + this.bits.toString() + "}";
-        for (let k in this.refs) {
-            const i = this.refs[k];
-            s += "\n" + i.toString(id + " ");
+        let s = indent + t + "{" + this.bits.toString() + "}";
+        if (depth === 0 && this.refs.length > 0) {
+            return s + ` [refs: ${this.refs.length}]`;
+        }
+        for (const ref of this.refs) {
+            s += "\n" + ref.format(indent + " ", depth - 1);
         }
         return s;
     }
@@ -245,5 +253,6 @@ export class Cell {
         return beginCell().storeSlice(this.asSlice());
     }
 
-    private [inspectSymbol] = () => this.toString();
+    private [inspectSymbol] = (depth: number | null) =>
+        this.format("", depth ?? Infinity);
 }
