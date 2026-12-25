@@ -83,6 +83,17 @@ export function loadTransaction(slice: Slice): Transaction {
     let totalFees = loadCurrencyCollection(slice);
     let stateUpdate = loadHashUpdate(slice.loadRef().beginParse());
     let description = loadTransactionDescription(slice.loadRef().beginParse());
+
+    // An embedded transaction may be followed by other bits or references.
+    if (slice.remainingBits > 0 || slice.remainingRefs > 0) {
+        const bitsRead = raw.bits.length - slice.remainingBits;
+        const refsRead = raw.refs.length - slice.remainingRefs;
+        raw = new Cell({
+            bits: raw.bits.substring(0, bitsRead),
+            refs: raw.refs.slice(0, refsRead),
+        });
+    }
+
     return {
         address,
         lt,
@@ -121,7 +132,11 @@ export function storeTransaction(src: Transaction) {
         } else {
             msgBuilder.storeBit(false);
         }
-        msgBuilder.storeDict(src.outMessages);
+        msgBuilder.storeDict(
+            src.outMessages,
+            Dictionary.Keys.Uint(15),
+            MessageValue,
+        );
         builder.storeRef(msgBuilder);
 
         builder.store(storeCurrencyCollection(src.totalFees));
