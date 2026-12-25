@@ -181,14 +181,21 @@ out_list$_ {n:#} prev:^(OutList n) action:OutAction
   = OutList (n + 1);
  */
 export function storeOutList(actions: OutAction[]) {
-    const cell = actions.reduce(
-        (cell, action) =>
-            beginCell().storeRef(cell).store(storeOutAction(action)).endCell(),
-        beginCell().endCell(),
-    );
+    const last = actions.length - 1;
+    let prev = Cell.EMPTY;
+    for (let i = 0; i < last; i++) {
+        prev = beginCell()
+            .storeRef(prev)
+            .store(storeOutAction(actions[i]))
+            .endCell();
+    }
 
+    // The last action goes directly into the destination builder.
+    const root = last >= 0 ? storeOutAction(actions[last]) : null;
     return (builder: Builder) => {
-        builder.storeSlice(cell.beginParse());
+        if (root) {
+            builder.storeRef(prev).store(root);
+        }
     };
 }
 

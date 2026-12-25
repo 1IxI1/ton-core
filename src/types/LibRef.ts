@@ -45,7 +45,7 @@ export function storeLibRef(src: LibRef) {
     return (builder: Builder) => {
         if (src.type === "hash") {
             builder.storeUint(0, 1);
-            builder.storeBuffer(src.libHash);
+            builder.storeBuffer(src.libHash, 32);
         } else {
             builder.storeUint(1, 1);
             builder.storeRef(src.library);
