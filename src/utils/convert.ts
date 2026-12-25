@@ -15,7 +15,7 @@ export function toNano(src: number | string | bigint): bigint {
                 throw Error("Invalid number");
             }
 
-            if (Math.log10(src) <= 6) {
+            if (Math.log10(Math.abs(src)) <= 6) {
                 src = src.toLocaleString("en", {
                     minimumFractionDigits: 9,
                     useGrouping: false,
@@ -32,44 +32,14 @@ export function toNano(src: number | string | bigint): bigint {
             }
         }
 
-        // Check sign
-        let neg = false;
-        while (src.startsWith("-")) {
-            neg = !neg;
-            src = src.slice(1);
-        }
-
-        // Split string
-        if (src === ".") {
-            throw Error("Invalid number");
-        }
-        let parts = src.split(".");
-        if (parts.length > 2) {
+        // Allow ".5" and "1.", but require at least one decimal digit.
+        const match = /^([+-]?)(\d*)(?:\.(\d{0,9}))?$/.exec(src.trim());
+        if (!match || (!match[2] && !match[3])) {
             throw Error("Invalid number");
         }
 
-        // Prepare parts
-        let whole = parts[0];
-        let frac = parts[1];
-        if (!whole) {
-            whole = "0";
-        }
-        if (!frac) {
-            frac = "0";
-        }
-        if (frac.length > 9) {
-            throw Error("Invalid number");
-        }
-        while (frac.length < 9) {
-            frac += "0";
-        }
-
-        // Convert
-        let r = BigInt(whole) * 1000000000n + BigInt(frac);
-        if (neg) {
-            r = -r;
-        }
-        return r;
+        const [, sign, whole, frac = ""] = match;
+        return BigInt(sign + whole + frac.padEnd(9, "0"));
     }
 }
 
