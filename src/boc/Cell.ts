@@ -11,7 +11,7 @@ import { BitString } from "./BitString";
 import { CellType } from "./CellType";
 import { Slice } from "./Slice";
 import { LevelMask } from "./cell/LevelMask";
-import { resolveExotic } from "./cell/resolveExotic";
+import { resolveExoticType } from "./cell/resolveExotic";
 import { wonderCalculator } from "./cell/wonderCalculator";
 import { deserializeBoc, serializeBoc } from "./cell/serialization";
 import { BitReader } from "./BitReader";
@@ -80,22 +80,10 @@ export class Cell {
         }
 
         // Resolve type
-        let hashes: Buffer[];
-        let depths: number[];
-        let mask: LevelMask;
         let type = CellType.Ordinary;
         if (opts && opts.exotic) {
-            // Resolve exotic cell
-            let resolved = resolveExotic(bits, refs);
-
-            // Perform wonders
-            let wonders = wonderCalculator(resolved.type, bits, refs);
-
-            // Copy results
-            mask = wonders.mask;
-            depths = wonders.depths;
-            hashes = wonders.hashes;
-            type = resolved.type;
+            // wonderCalculator parses and validates the payload for this type.
+            type = resolveExoticType(bits);
         } else {
             // Check correctness
             if (refs.length > 4) {
@@ -104,16 +92,9 @@ export class Cell {
             if (bits.length > 1023) {
                 throw new Error(`Bits overflow: ${bits.length} > 1023`);
             }
-
-            // Perform wonders
-            let wonders = wonderCalculator(CellType.Ordinary, bits, refs);
-
-            // Copy results
-            mask = wonders.mask;
-            depths = wonders.depths;
-            hashes = wonders.hashes;
-            type = CellType.Ordinary;
         }
+
+        const { mask, depths, hashes } = wonderCalculator(type, bits, refs);
 
         // Set fields
         this.type = type;

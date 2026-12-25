@@ -50,12 +50,8 @@ export function exoticPruned(bits: BitString, refs: Cell[]): ExoticPruned {
             );
         }
 
-        // Read pruned
-        const size =
-            8 +
-            8 +
-            mask.apply(mask.level - 1).hashCount *
-                (256 /* Hash */ + 16) /* Depth */;
+        // Each set bit in the mask contributes one hash and one depth.
+        const size = 8 + 8 + mask.hashIndex * (256 + 16);
         if (bits.length !== size) {
             throw new Error(
                 `Pruned branch cell must have exactly ${size} bits, got "${bits.length}"`,
@@ -63,22 +59,14 @@ export function exoticPruned(bits: BitString, refs: Cell[]): ExoticPruned {
         }
     }
 
-    // Read pruned
-
-    let pruned: { depth: number; hash: Buffer }[] = [];
-    let hashes: Buffer[] = [];
-    let depths: number[] = [];
-    for (let i = 0; i < mask.level; i++) {
+    // All hashes precede all depths.
+    const hashes: Buffer[] = [];
+    for (let i = 0; i < mask.hashIndex; i++) {
         hashes.push(reader.loadBuffer(32));
     }
-    for (let i = 0; i < mask.level; i++) {
-        depths.push(reader.loadUint(16));
-    }
-    for (let i = 0; i < mask.level; i++) {
-        pruned.push({
-            depth: depths[i],
-            hash: hashes[i],
-        });
+    const pruned: ExoticPruned["pruned"] = [];
+    for (const hash of hashes) {
+        pruned.push({ depth: reader.loadUint(16), hash });
     }
 
     return {

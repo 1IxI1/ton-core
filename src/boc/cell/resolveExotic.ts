@@ -100,28 +100,31 @@ function resolveMerkleUpdate(
     };
 }
 
+export function resolveExoticType(bits: BitString) {
+    const type = new BitReader(bits).preloadUint(8);
+    switch (type) {
+        case CellType.PrunedBranch:
+        case CellType.Library:
+        case CellType.MerkleProof:
+        case CellType.MerkleUpdate:
+            return type;
+        default:
+            throw Error("Invalid exotic cell type: " + type);
+    }
+}
+
 export function resolveExotic(
     bits: BitString,
     refs: Cell[],
 ): { type: CellType; depths: number[]; hashes: Buffer[]; mask: LevelMask } {
-    let reader = new BitReader(bits);
-    let type = reader.preloadUint(8);
-
-    if (type === 1) {
-        return resolvePruned(bits, refs);
+    switch (resolveExoticType(bits)) {
+        case CellType.PrunedBranch:
+            return resolvePruned(bits, refs);
+        case CellType.Library:
+            return resolveLibrary(bits, refs);
+        case CellType.MerkleProof:
+            return resolveMerkleProof(bits, refs);
+        case CellType.MerkleUpdate:
+            return resolveMerkleUpdate(bits, refs);
     }
-
-    if (type === 2) {
-        return resolveLibrary(bits, refs);
-    }
-
-    if (type === 3) {
-        return resolveMerkleProof(bits, refs);
-    }
-
-    if (type === 4) {
-        return resolveMerkleUpdate(bits, refs);
-    }
-
-    throw Error("Invalid exotic cell type: " + type);
 }
