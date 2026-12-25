@@ -12,11 +12,15 @@ import { StateInit } from "../types/StateInit";
 import { Contract } from "./Contract";
 import { ContractProvider } from "./ContractProvider";
 
+type OpenedContractMember<V> = V extends (...args: any[]) => any
+    ? V extends (provider: ContractProvider, ...args: infer A) => infer R
+        ? (...args: A) => R
+        : never
+    : V;
+
 export type OpenedContract<F> = {
     [P in keyof F]: P extends `${"get" | "send" | "is"}${string}`
-        ? F[P] extends (x: ContractProvider, ...args: infer P) => infer R
-            ? (...args: P) => R
-            : never
+        ? OpenedContractMember<F[P]>
         : F[P];
 };
 
@@ -28,21 +32,22 @@ export function openContract<T extends Contract>(
     }) => ContractProvider,
 ): OpenedContract<T> {
     // Resolve parameters
-    let address: Address;
-    let init: StateInit | null = null;
-
-    if (!Address.isAddress(src.address)) {
+    const address = src.address;
+    if (!Address.isAddress(address)) {
         throw Error("Invalid address");
     }
-    address = src.address;
-    if (src.init) {
-        if (!(src.init.code instanceof Cell)) {
+    const init = src.init ?? null;
+    if (init !== null) {
+        if (typeof init !== "object" || Array.isArray(init)) {
+            throw Error("Invalid init");
+        }
+        const { code, data } = init;
+        if (code !== null && code !== undefined && !(code instanceof Cell)) {
             throw Error("Invalid init.code");
         }
-        if (!(src.init.data instanceof Cell)) {
+        if (data !== null && data !== undefined && !(data instanceof Cell)) {
             throw Error("Invalid init.data");
         }
-        init = src.init;
     }
 
     // Create executor

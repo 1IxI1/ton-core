@@ -22,6 +22,5 @@ export class ComputeError extends Error {
         this.exitCode = exitCode;
         this.debugLogs = opts && opts.debugLogs ? opts.debugLogs : null;
         this.logs = opts && opts.logs ? opts.logs : null;
-        Object.setPrototypeOf(this, ComputeError.prototype);
     }
 }
