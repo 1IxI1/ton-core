@@ -188,13 +188,27 @@ export function parseBoc(src: Buffer) {
 }
 
 export function deserializeBoc(src: Buffer) {
-    //
-    // Parse BOC
-    //
-
     const boc = parseBoc(src);
     // All cell bit strings share this copy so the caller can reuse src.
-    const cellData = Buffer.from(boc.cellData);
+    boc.cellData = Buffer.from(boc.cellData);
+    return deserializeCells(boc);
+}
+
+/** @internal */
+export function deserializeSingleCellFromString(
+    src: string,
+    encoding: "hex" | "base64",
+): Cell {
+    // The decoded buffer belongs to us, so the cells can use it directly.
+    const roots = deserializeCells(parseBoc(Buffer.from(src, encoding)));
+    if (roots.length !== 1) {
+        throw new Error("Deserialized more than one cell");
+    }
+    return roots[0];
+}
+
+function deserializeCells(boc: ReturnType<typeof parseBoc>) {
+    const { cellData } = boc;
     const reader = new BitReader(
         new BitString(cellData, 0, cellData.length * 8),
     );

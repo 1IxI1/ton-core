@@ -13,7 +13,11 @@ import { Slice } from "./Slice";
 import { LevelMask } from "./cell/LevelMask";
 import { resolveExotic } from "./cell/resolveExotic";
 import { wonderCalculator } from "./cell/wonderCalculator";
-import { deserializeBoc, serializeBoc } from "./cell/serialization";
+import {
+    deserializeBoc,
+    deserializeSingleCellFromString,
+    serializeBoc,
+} from "./cell/serialization";
 import { BitReader } from "./BitReader";
 import { beginCell } from "./Builder";
 
@@ -37,11 +41,7 @@ export class Cell {
      * @param src source string
      */
     static fromBase64(src: string): Cell {
-        let parsed = Cell.fromBoc(Buffer.from(src, "base64"));
-        if (parsed.length !== 1) {
-            throw new Error("Deserialized more than one cell");
-        }
-        return parsed[0];
+        return deserializeSingleCellFromString(src, "base64");
     }
 
     /**
@@ -49,11 +49,7 @@ export class Cell {
      * @param src source string
      */
     static fromHex(src: string): Cell {
-        let parsed = Cell.fromBoc(Buffer.from(src, "hex"));
-        if (parsed.length !== 1) {
-            throw new Error("Deserialized more than one cell");
-        }
-        return parsed[0];
+        return deserializeSingleCellFromString(src, "hex");
     }
 
     // Public properties

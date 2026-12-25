@@ -10,6 +10,43 @@ import { Cell } from "../Cell";
 import { deserializeBoc } from "./serialization";
 
 describe("deserializeBoc", () => {
+    it("round-trips an indexed single-root BOC with CRC from both encodings", () => {
+        const hex = "b5ee9c72c10102010007000407010160010002fe38ba2c69";
+        const base64 = "te6ccsEBAgEABwAEBwEBYAEAAv44uixp";
+        for (const root of [Cell.fromHex(hex), Cell.fromBase64(base64)]) {
+            expect(root.bits.length).toBe(2);
+            expect(root.beginParse().loadUint(2)).toBe(1);
+            expect(root.refs[0].beginParse().loadUint(8)).toBe(0xfe);
+            expect(root.toBoc({ idx: true, crc32: true }).toString("hex")).toBe(
+                hex,
+            );
+        }
+    });
+
+    it("accepts multiple roots only through the buffer entry points", () => {
+        // Two roots (aa, bb) share one leaf (fe).
+        const src = Buffer.from(
+            "b5ee9c7201010302000b00010102aa020102bb020002fe",
+            "hex",
+        );
+        expect(() => Cell.fromHex(src.toString("hex"))).toThrow(
+            "Deserialized more than one cell",
+        );
+        expect(() => Cell.fromBase64(src.toString("base64"))).toThrow(
+            "Deserialized more than one cell",
+        );
+
+        const results = [Cell.fromBoc(src), deserializeBoc(src)];
+        src.fill(0);
+        for (const roots of results) {
+            expect(roots).toHaveLength(2);
+            expect(roots[0].beginParse().loadUint(8)).toBe(0xaa);
+            expect(roots[1].beginParse().loadUint(8)).toBe(0xbb);
+            expect(roots[0].refs[0]).toBe(roots[1].refs[0]);
+            expect(roots[0].refs[0].beginParse().loadUint(8)).toBe(0xfe);
+        }
+    });
+
     it("keeps each cell's bits when the input buffer is reused", () => {
         const src = Buffer.from("b5ee9c72010101010003000002aa", "hex");
         const [first] = Cell.fromBoc(src);
