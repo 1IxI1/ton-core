@@ -22,26 +22,30 @@ export interface CurrencyCollection {
     coins: bigint;
 }
 
+const extraCurrencyKey = Dictionary.Keys.Uint(32);
+const extraCurrencyValue = Dictionary.Values.BigVarUint(5 /* log2(32) */);
+
 export function loadCurrencyCollection(slice: Slice): CurrencyCollection {
     const coins = slice.loadCoins();
-    const other = slice.loadDict(
-        Dictionary.Keys.Uint(32),
-        Dictionary.Values.BigVarUint(5 /* log2(32) */),
-    );
-    if (other.size === 0) {
+    const root = slice.loadMaybeRef();
+    if (!root || root.isExotic) {
         return { coins };
-    } else {
-        return { other, coins };
     }
+    const other = Dictionary.loadDirect(
+        extraCurrencyKey,
+        extraCurrencyValue,
+        root,
+    );
+    return other.size === 0 ? { coins } : { other, coins };
 }
 
 export function storeCurrencyCollection(collection: CurrencyCollection) {
     return (builder: Builder) => {
         builder.storeCoins(collection.coins);
-        if (collection.other) {
-            builder.storeDict(collection.other);
-        } else {
-            builder.storeBit(0);
-        }
+        builder.storeDict(
+            collection.other,
+            extraCurrencyKey,
+            extraCurrencyValue,
+        );
     };
 }
