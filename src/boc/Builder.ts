@@ -306,17 +306,34 @@ export class Builder {
         return this;
     }
 
+    private checkCapacity(bits: number, refs: number) {
+        if (bits > this.availableBits) {
+            throw new Error(`Bits overflow: ${this.bits + bits} > 1023`);
+        }
+        if (refs > this.availableRefs) {
+            throw new Error("Too many references");
+        }
+    }
+
     /**
-     * Store slice it in this builder
+     * Store the remaining bits and references without consuming the slice
      * @param src source slice
      */
     storeSlice(src: Slice) {
-        let c = src.clone();
-        if (c.remainingBits > 0) {
-            this.storeBits(c.loadBits(c.remainingBits));
+        const bits = src.remainingBits;
+        const refs = src.remainingRefs;
+        this.checkCapacity(bits, refs);
+
+        if (bits > 0) {
+            this.storeBits(src.preloadBits(bits));
         }
-        while (c.remainingRefs > 0) {
-            this.storeRef(c.loadRef());
+        if (refs === 1) {
+            this.storeRef(src.preloadRef());
+        } else if (refs > 1) {
+            const copy = src.clone();
+            while (copy.remainingRefs > 0) {
+                this.storeRef(copy.loadRef());
+            }
         }
         return this;
     }
@@ -341,7 +358,18 @@ export class Builder {
      * @returns this builder
      */
     storeBuilder(src: Builder) {
-        return this.storeSlice(src.endCell().beginParse());
+        // Capture the original lengths in case a builder is appended to itself.
+        const bits = src.bits;
+        const refs = src.refs;
+        this.checkCapacity(bits, refs);
+
+        if (bits > 0) {
+            this.storeBits(src._bits.build());
+        }
+        for (let i = 0; i < refs; i++) {
+            this.storeRef(src._refs[i]);
+        }
+        return this;
     }
 
     /**
