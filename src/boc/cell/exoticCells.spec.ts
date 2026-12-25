@@ -9,7 +9,9 @@
 import { beginCell } from "../Builder";
 import { Cell } from "../Cell";
 import { CellType } from "../CellType";
+import { convertToMerkleProof } from "./exoticMerkleProof";
 import { exoticPruned } from "./exoticPruned";
+import { resolveExotic } from "./resolveExotic";
 
 // Single pruned branch, without an index or checksum.
 function prunedBoc(mask: number, data: Buffer) {
@@ -18,6 +20,19 @@ function prunedBoc(mask: number, data: Buffer) {
         Buffer.from([data.length + 2, 0, 8 + 32 * mask, 2 * data.length]),
         data,
     ]);
+}
+
+function merkleChild(mask: 0 | 2 | 4 | 5 | 6) {
+    if (mask === 0) {
+        return Cell.EMPTY;
+    }
+    const count = { 2: 1, 4: 1, 5: 2, 6: 2 }[mask];
+    return beginCell()
+        .storeUint(1, 8)
+        .storeUint(mask, 8)
+        .storeBuffer(Buffer.alloc(32 * count, mask))
+        .storeUint(0, 16 * count)
+        .endCell({ exotic: true });
 }
 
 describe("exotic cells", () => {
@@ -82,6 +97,41 @@ describe("exotic cells", () => {
             .storeBuffer(Buffer.alloc(32))
             .endCell({ exotic: true });
         expect(cell.type).toBe(CellType.Library);
+    });
+
+    it.each([
+        [2, 1],
+        [4, 2],
+        [5, 2],
+        [6, 3],
+    ] as const)("resolves a Merkle proof with child mask %i", (mask, expected) => {
+        const proof = convertToMerkleProof(merkleChild(mask));
+        expect(proof.mask.value).toBe(expected);
+        expect(resolveExotic(proof.bits, proof.refs).mask.value).toBe(expected);
+    });
+
+    it.each([
+        [4, 0, 2],
+        [0, 5, 2],
+        [6, 0, 3],
+        [2, 4, 3],
+        [4, 2, 3],
+    ] as const)("resolves a Merkle update with child masks %i and %i", (left, right, expected) => {
+        const a = merkleChild(left);
+        const b = merkleChild(right);
+        const update = beginCell()
+            .storeUint(4, 8)
+            .storeBuffer(a.hash(0))
+            .storeBuffer(b.hash(0))
+            .storeUint(a.depth(0), 16)
+            .storeUint(b.depth(0), 16)
+            .storeRef(a)
+            .storeRef(b)
+            .endCell({ exotic: true });
+        expect(update.mask.value).toBe(expected);
+        expect(resolveExotic(update.bits, update.refs).mask.value).toBe(
+            expected,
+        );
     });
 
     it.each([

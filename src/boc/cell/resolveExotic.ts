@@ -70,7 +70,7 @@ function resolveMerkleProof(
     // Calculate parameters
     let depths: number[] = [];
     let hashes: Buffer[] = [];
-    let mask = new LevelMask(refs[0].level() >> 1);
+    let mask = new LevelMask(refs[0].mask.value >> 1);
 
     return {
         type: CellType.MerkleProof,
@@ -90,7 +90,7 @@ function resolveMerkleUpdate(
     // Calculate parameters
     let depths: number[] = [];
     let hashes: Buffer[] = [];
-    let mask = new LevelMask((refs[0].level() | refs[1].level()) >> 1);
+    let mask = new LevelMask((refs[0].mask.value | refs[1].mask.value) >> 1);
 
     return {
         type: CellType.MerkleUpdate,
