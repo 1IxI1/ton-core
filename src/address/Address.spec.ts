@@ -101,6 +101,62 @@ describe("Address", () => {
             }),
         ).toMatch("0QAs9VlT6S776tq3unJcP5Ogsj+ELLunLXuOb1EKcOQi4+QO");
     });
+    it("should preserve every signed workchain in friendly strings and buffers", () => {
+        const hash = "ab".repeat(32);
+        for (let wc = -128; wc <= 127; wc++) {
+            const raw = `${wc}:${hash}`;
+            const address = Address.parse(raw);
+            const buffer = address.toStringBuffer();
+            expect(buffer.readInt8(1)).toBe(wc);
+            expect(Address.parseFriendly(buffer).address.toRawString()).toBe(
+                raw,
+            );
+            expect(Address.parse(address.toString()).toRawString()).toBe(raw);
+        }
+    });
+
+    it("should preserve friendly flags and checksum for workchain -2", () => {
+        const hash = "ab".repeat(32);
+        const address = Address.parseRaw(`-2:${hash}`);
+        const expected = Buffer.from(`d1fe${hash}51ff`, "hex");
+        expect(
+            address.toStringBuffer({ bounceable: false, testOnly: true }),
+        ).toEqual(expected);
+        const parsed = Address.parseFriendly(expected.toString("base64"));
+        expect(parsed.isBounceable).toBe(false);
+        expect(parsed.isTestOnly).toBe(true);
+        expect(parsed.address.equals(address)).toBe(true);
+    });
+
+    it("should accept signed decimal workchains and mixed-case raw hashes", () => {
+        for (const wc of ["-123", "42", "+007"]) {
+            const raw = `${wc}:${"aB".repeat(32)}`;
+            const expected = `${Number(wc)}:${"ab".repeat(32)}`;
+            expect(Address.isRaw(raw)).toBe(true);
+            expect(Address.parseRaw(raw).toRawString()).toBe(expected);
+            expect(Address.parse(raw).toRawString()).toBe(expected);
+        }
+    });
+
+    it("should reject malformed raw addresses without truncating them", () => {
+        const hash = "ab".repeat(32);
+        for (const raw of [
+            `:${hash}`,
+            `1e2:${hash}`,
+            `0x10:${hash}`,
+            `1.0:${hash}`,
+            `1a:${hash}`,
+            `9007199254740993:${hash}`,
+            `0:${hash}:1`,
+            `0:${hash}f`,
+            `0:${hash.slice(1)}x`,
+        ]) {
+            expect(Address.isRaw(raw)).toBe(false);
+            expect(() => Address.parseRaw(raw)).toThrow();
+            expect(() => Address.parse(raw)).toThrow();
+        }
+    });
+
     it("should implement equals", () => {
         let address1 = Address.parseRaw(
             "0:2cf55953e92efbeadab7ba725c3f93a0b23f842cbba72d7b8e6f510a70e422e3",

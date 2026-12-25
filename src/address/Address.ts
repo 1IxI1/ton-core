@@ -46,17 +46,22 @@ function parseFriendlyAddress(src: string | Buffer) {
 
     isBounceable = tag === bounceable_tag;
 
-    let workchain = null;
-    if (addr[1] === 0xff) {
-        // TODO we should read signed integer here
-        workchain = -1;
-    } else {
-        workchain = addr[1];
-    }
-
+    const workchain = addr.readInt8(1);
     const hashPart = addr.subarray(2, 34);
 
     return { isTestOnly, isBounceable, workchain, hashPart };
+}
+
+function splitRawAddress(source: string) {
+    const match = /^([+-]?\d+):([a-f0-9]*)$/i.exec(source);
+    if (!match) {
+        return null;
+    }
+    const workChain = Number(match[1]);
+    if (!Number.isSafeInteger(workChain)) {
+        return null;
+    }
+    return { workChain, hash: match[2] };
 }
 
 export class Address {
@@ -78,29 +83,7 @@ export class Address {
     }
 
     static isRaw(source: string) {
-        // Check if has delimiter
-        if (source.indexOf(":") === -1) {
-            return false;
-        }
-
-        let [wc, hash] = source.split(":");
-
-        // wc is not valid
-        if (!Number.isInteger(parseFloat(wc))) {
-            return false;
-        }
-
-        // hash is not valid
-        if (!/[a-f0-9]+/.test(hash.toLowerCase())) {
-            return false;
-        }
-
-        // has is not correct
-        if (hash.length !== 64) {
-            return false;
-        }
-
-        return true;
+        return splitRawAddress(source)?.hash.length === 64;
     }
 
     static normalize(source: string | Address) {
@@ -114,18 +97,22 @@ export class Address {
     static parse(source: string) {
         if (Address.isFriendly(source)) {
             return this.parseFriendly(source).address;
-        } else if (Address.isRaw(source)) {
-            return this.parseRaw(source);
-        } else {
-            throw new Error("Unknown address type: " + source);
         }
+        return this.parseRaw(source);
     }
 
     static parseRaw(source: string) {
-        let workChain = parseInt(source.split(":")[0]);
-        let hash = Buffer.from(source.split(":")[1], "hex");
-
-        return new Address(workChain, hash);
+        const parts = splitRawAddress(source);
+        if (!parts) {
+            throw new Error("Unknown address type: " + source);
+        }
+        if (parts.hash.length !== 64) {
+            throw new Error(
+                "Invalid address hash length: " +
+                    Math.floor(parts.hash.length / 2),
+            );
+        }
+        return new Address(parts.workChain, Buffer.from(parts.hash, "hex"));
     }
 
     static parseFriendly(source: string | Buffer) {
@@ -192,13 +179,11 @@ export class Address {
             tag |= test_flag;
         }
 
-        const addr = Buffer.alloc(34);
-        addr[0] = tag;
-        addr[1] = this.workChain;
-        addr.set(this.hash, 2);
         const addressWithChecksum = Buffer.alloc(36);
-        addressWithChecksum.set(addr);
-        addressWithChecksum.set(crc16(addr), 34);
+        addressWithChecksum[0] = tag;
+        addressWithChecksum[1] = this.workChain;
+        addressWithChecksum.set(this.hash, 2);
+        addressWithChecksum.set(crc16(addressWithChecksum.subarray(0, 34)), 34);
         return addressWithChecksum;
     };
 

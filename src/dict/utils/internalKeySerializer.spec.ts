@@ -39,6 +39,7 @@ describe("internalKeySerializer", () => {
         let cs = [
             testAddress(0, "1"),
             testAddress(-1, "1"),
+            testAddress(-2, "1"),
             testAddress(0, "2"),
             testAddress(0, "4"),
         ];
