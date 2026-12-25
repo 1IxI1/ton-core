@@ -8,65 +8,48 @@
 
 import { Cell } from "../../Cell";
 
-export function topologicalSort(src: Cell) {
-    let pending: Cell[] = [src];
-    let allCells = new Map<string, { cell: Cell; refs: string[] }>();
-    let notPermCells = new Set<string>();
-    let sorted: string[] = [];
-    while (pending.length > 0) {
-        const cells = [...pending];
-        pending = [];
-        for (let cell of cells) {
-            const hash = cell.hash().toString("hex");
-            if (allCells.has(hash)) {
-                continue;
-            }
-            notPermCells.add(hash);
-            allCells.set(hash, {
-                cell: cell,
-                refs: cell.refs.map((v) => v.hash().toString("hex")),
-            });
-            for (let r of cell.refs) {
-                pending.push(r);
-            }
-        }
+type SortedCell = { cell: Cell; refs: number[] };
+
+export function topologicalSort(src: Cell): SortedCell[] {
+    if (src.refs.length === 0) {
+        return [{ cell: src, refs: [] }];
     }
-    let tempMark = new Set<string>();
-    function visit(hash: string) {
-        if (!notPermCells.has(hash)) {
-            return;
-        }
-        if (tempMark.has(hash)) {
+
+    const sorted: SortedCell[] = [];
+    const indexes = new Map<string, number>();
+
+    function visit(cell: Cell): number {
+        const hash = cell.hash().toString("hex");
+        const index = indexes.get(hash);
+        if (index === -1) {
             throw Error("Not a DAG");
         }
-        tempMark.add(hash);
-        let refs = allCells.get(hash)!.refs;
-        for (let ci = refs.length - 1; ci >= 0; ci--) {
-            visit(refs[ci]);
+        if (index !== undefined) {
+            return index;
         }
-        sorted.push(hash);
-        tempMark.delete(hash);
-        notPermCells.delete(hash);
-    }
-    while (notPermCells.size > 0) {
-        const id = Array.from(notPermCells)[0];
-        visit(id);
+
+        indexes.set(hash, -1); // On the current DFS path
+        // Visit right to left for the existing BoC order, keeping each ref in its slot.
+        const refs = new Array<number>(cell.refs.length);
+        for (let i = refs.length - 1; i >= 0; i--) {
+            refs[i] = visit(cell.refs[i]);
+        }
+
+        const position = sorted.length;
+        sorted.push({ cell, refs });
+        indexes.set(hash, position);
+        return position;
     }
 
-    let indexes = new Map<string, number>();
-    for (let i = 0; i < sorted.length; i++) {
-        indexes.set(sorted[sorted.length - i - 1], i);
-    }
+    visit(src);
 
-    let result: { cell: Cell; refs: number[] }[] = [];
-    for (let i = sorted.length - 1; i >= 0; i--) {
-        let ent = sorted[i];
-        const rrr = allCells.get(ent)!;
-        result.push({
-            cell: rrr.cell,
-            refs: rrr.refs.map((v) => indexes.get(v)!),
-        });
+    // Reverse postorder puts parents first. Remap the child indexes accordingly.
+    sorted.reverse();
+    const last = sorted.length - 1;
+    for (const { refs } of sorted) {
+        for (let i = 0; i < refs.length; i++) {
+            refs[i] = last - refs[i];
+        }
     }
-
-    return result;
+    return sorted;
 }
