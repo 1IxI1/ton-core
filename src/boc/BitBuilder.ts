@@ -17,11 +17,19 @@ import { BitString } from "./BitString";
  */
 export class BitBuilder {
     private _buffer: Buffer;
+    private readonly _capacity: number;
     private _length: number;
 
     constructor(size: number = 1023) {
         this._buffer = Buffer.alloc(Math.ceil(size / 8));
+        this._capacity = size;
         this._length = 0;
+    }
+
+    private _checkCapacity(bits: number) {
+        if (this._length + bits > this._capacity) {
+            throw new Error("BitBuilder overflow");
+        }
     }
 
     /**
@@ -36,13 +44,10 @@ export class BitBuilder {
      * @param value bit to write, true or positive number for 1, false or zero or negative for 0
      */
     writeBit(value: boolean | number) {
-        // Check overflow
-        let n = this._length;
-        if (n > this._buffer.length * 8) {
-            throw new Error("BitBuilder overflow");
-        }
+        this._checkCapacity(1);
 
         // Set bit
+        const n = this._length;
         if (
             (typeof value === "boolean" && value === true) ||
             (typeof value === "number" && value > 0)
@@ -59,7 +64,18 @@ export class BitBuilder {
      * @param src source bits
      */
     writeBits(src: BitString) {
-        for (let i = 0; i < src.length; i++) {
+        this._checkCapacity(src.length);
+
+        // Copy whole bytes when the source starts on a byte boundary.
+        let i = 0;
+        if (src.length >= 8) {
+            const bytes = src.subbuffer(0, src.length - (src.length % 8));
+            if (bytes) {
+                this.writeBuffer(bytes);
+                i = bytes.length * 8;
+            }
+        }
+        for (; i < src.length; i++) {
             this.writeBit(src.at(i));
         }
     }
@@ -69,18 +85,21 @@ export class BitBuilder {
      * @param src source buffer
      */
     writeBuffer(src: Buffer) {
-        // Special case for aligned offsets
-        if (this._length % 8 === 0) {
-            if (this._length + src.length * 8 > this._buffer.length * 8) {
-                throw new Error("BitBuilder overflow");
-            }
-            src.copy(this._buffer, this._length / 8);
-            this._length += src.length * 8;
+        this._checkCapacity(src.length * 8);
+
+        const offset = Math.floor(this._length / 8);
+        const shift = this._length % 8;
+        if (shift === 0) {
+            src.copy(this._buffer, offset);
         } else {
+            // Fill the current byte and carry the low bits into the next one.
             for (let i = 0; i < src.length; i++) {
-                this.writeUint(src[i], 8);
+                const byte = src[i];
+                this._buffer[offset + i] |= byte >>> shift;
+                this._buffer[offset + i + 1] = (byte << (8 - shift)) & 0xff;
             }
         }
+        this._length += src.length * 8;
     }
 
     /**
@@ -110,9 +129,7 @@ export class BitBuilder {
             );
         }
 
-        if (this._length + bits > this._buffer.length * 8) {
-            throw new Error("BitBuilder overflow");
-        }
+        this._checkCapacity(bits);
 
         const tillByte = 8 - (this._length % 8);
         if (tillByte > 0) {
