@@ -34,7 +34,7 @@ export function loadCurrencyCollection(slice: Slice): CurrencyCollection {
     const other = Dictionary.loadDirect(
         extraCurrencyKey,
         extraCurrencyValue,
-        root,
+        root.beginParse(),
     );
     return other.size === 0 ? { coins } : { other, coins };
 }

@@ -8,6 +8,19 @@ import {
 import { packExtraCurrencyDict } from "./ExtraCurrency";
 
 describe("CurrencyCollection", () => {
+    it("reads extra currencies from a slice created by a second SDK instance", () => {
+        const cell = beginCell()
+            .storeCoins(1n)
+            .storeDict(packExtraCurrencyDict({ 7: 42n }))
+            .endCell();
+        jest.isolateModules(() => {
+            const other =
+                require("./CurrencyCollection") as typeof import("./CurrencyCollection");
+            const value = other.loadCurrencyCollection(cell.beginParse());
+            expect(value.other?.get(7)).toBe(42n);
+        });
+    });
+
     function loadWithTail(cell: Cell) {
         const tail = beginCell().storeUint(123, 8).endCell();
         const slice = beginCell()
