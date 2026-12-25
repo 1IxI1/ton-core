@@ -247,7 +247,7 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
         sc: Slice | Cell,
     ): Dictionary<K, V> {
         let slice: Slice;
-        if (sc instanceof Cell) {
+        if ("beginParse" in sc) {
             if (sc.isExotic) {
                 return Dictionary.empty<K, V>(key, value);
             }
@@ -281,7 +281,8 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
         if (!sc) {
             return Dictionary.empty<K, V>(key, value);
         }
-        const slice = sc instanceof Cell ? sc.beginParse() : sc;
+        // The root may come from another copy of @ton/core.
+        const slice = "beginParse" in sc ? sc.beginParse() : sc;
         const parse: ValueParser<V> = value.parse;
         const readInline = parse[parseInline];
         const values = parseDict(slice, key.bits, (src) => {

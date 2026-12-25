@@ -10,6 +10,19 @@ describe("Inline dictionary values", () => {
     const two = Dictionary.empty(key, value).set(0, 42).set(1, 43);
     const tail = beginCell().storeUint(99, 8).endCell();
 
+    it("reads a referenced dictionary from another instance of the SDK", () => {
+        const wrapper = beginCell().storeDict(one).endCell();
+        jest.isolateModules(() => {
+            const { Dictionary: Other } =
+                require("./Dictionary") as typeof import("./Dictionary");
+            const k = Other.Keys.Uint(1);
+            const v = Other.Values.Uint(8);
+            expect(Other.load(k, v, wrapper.beginParse()).get(0)).toBe(42);
+            expect(Other.load(k, v, wrapper).get(0)).toBe(42);
+            expect(Other.loadDirect(k, v, wrapper.refs[0]).get(0)).toBe(42);
+        });
+    });
+
     for (const dict of [one, two]) {
         it(`leaves trailing bits after a ${dict.size}-entry dictionary`, () => {
             const src = beginCell()
