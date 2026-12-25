@@ -6,25 +6,24 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+// CRC-32C uses the reflected Castagnoli polynomial, least significant bit first.
 const POLY = 0x82f63b78;
+const TABLE = new Uint32Array(256);
+for (let i = 0; i < TABLE.length; i++) {
+    let crc = i;
+    for (let bit = 0; bit < 8; bit++) {
+        crc = (crc >>> 1) ^ (crc & 1 ? POLY : 0);
+    }
+    TABLE[i] = crc;
+}
 
 export function crc32c(source: Buffer) {
-    let crc = 0 ^ 0xffffffff;
-    for (let n = 0; n < source.length; n++) {
-        crc ^= source[n];
-        crc = crc & 1 ? (crc >>> 1) ^ POLY : crc >>> 1;
-        crc = crc & 1 ? (crc >>> 1) ^ POLY : crc >>> 1;
-        crc = crc & 1 ? (crc >>> 1) ^ POLY : crc >>> 1;
-        crc = crc & 1 ? (crc >>> 1) ^ POLY : crc >>> 1;
-        crc = crc & 1 ? (crc >>> 1) ^ POLY : crc >>> 1;
-        crc = crc & 1 ? (crc >>> 1) ^ POLY : crc >>> 1;
-        crc = crc & 1 ? (crc >>> 1) ^ POLY : crc >>> 1;
-        crc = crc & 1 ? (crc >>> 1) ^ POLY : crc >>> 1;
+    let crc = 0xffffffff;
+    for (let i = 0; i < source.length; i++) {
+        crc = (crc >>> 8) ^ TABLE[(crc ^ source[i]) & 0xff];
     }
-    crc = crc ^ 0xffffffff;
 
-    // Convert endianness
-    let res = Buffer.alloc(4);
-    res.writeInt32LE(crc);
-    return res;
+    const result = Buffer.alloc(4);
+    result.writeInt32LE(crc ^ 0xffffffff);
+    return result;
 }

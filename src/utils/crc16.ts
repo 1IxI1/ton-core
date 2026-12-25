@@ -6,24 +6,27 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-export function crc16(data: Buffer) {
-    const poly = 0x1021;
-    let reg = 0;
-    const message = Buffer.alloc(data.length + 2);
-    message.set(data);
-    for (let byte of message) {
-        let mask = 0x80;
-        while (mask > 0) {
-            reg <<= 1;
-            if (byte & mask) {
-                reg += 1;
-            }
-            mask >>= 1;
-            if (reg > 0xffff) {
-                reg &= 0xffff;
-                reg ^= poly;
-            }
-        }
+// CRC-16/XMODEM processes the most significant bit first.
+const POLY = 0x1021;
+const TABLE = new Uint16Array(256);
+for (let i = 0; i < TABLE.length; i++) {
+    let crc = i << 8;
+    for (let bit = 0; bit < 8; bit++) {
+        crc = (crc << 1) ^ (crc & 0x8000 ? POLY : 0);
     }
-    return Buffer.from([Math.floor(reg / 256), reg % 256]);
+    TABLE[i] = crc;
+}
+
+export function crc16Value(data: Buffer) {
+    let crc = 0;
+    for (let i = 0; i < data.length; i++) {
+        crc = ((crc << 8) ^ TABLE[(crc >>> 8) ^ data[i]]) & 0xffff;
+    }
+    return crc;
+}
+
+export function crc16(data: Buffer) {
+    const result = Buffer.alloc(2);
+    result.writeUInt16BE(crc16Value(data));
+    return result;
 }
