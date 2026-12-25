@@ -29,6 +29,7 @@ describe("Transaction", () => {
 
         expect(tx.hash().toString("hex")).toEqual(cell.hash().toString("hex"));
         expect(tx.raw.equals(cell)).toBe(true);
+        expect(tx.raw).toBe(cell);
     });
     it("should parse tick/tock transactions", () => {
         // Source: https://explorer.toncoin.org/transaction?account=Ef80UXx731GHxVr0-LYf3DIViMerdo3uJLAG3ykQZFjXz2kW&lt=23019612000003&hash=36c7dbbb0cc6bf250e1265064c6c85751f8c838bea7caa58a9e62db03ea5d004

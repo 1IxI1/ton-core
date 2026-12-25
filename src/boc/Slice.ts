@@ -18,6 +18,19 @@ import { beginCell } from "./Builder";
 import { Cell } from "./Cell";
 import { readString } from "./utils/strings";
 
+// Each cell owns a unique frozen refs array, including cells with zero refs.
+// Publicly constructed slices copy their refs and never share this association.
+const sources = new WeakMap<Cell[], Cell>();
+const owned = Symbol("owned");
+
+/** @internal Create a slice with its own reader and the cell's frozen refs. */
+export function createSlice(cell: Cell): Slice {
+    if (!cell.isExotic) {
+        sources.set(cell.refs, cell);
+    }
+    return new OwnedSlice(new BitReader(cell.bits), cell.refs, owned);
+}
+
 /**
  * Slice is a class that allows to read cell data
  */
@@ -26,9 +39,14 @@ export class Slice {
     private _refs: Cell[];
     private _refsOffset: number;
 
-    constructor(reader: BitReader, refs: Cell[]) {
-        this._reader = reader.clone();
-        this._refs = [...refs];
+    constructor(reader: BitReader, refs: Cell[]);
+    constructor(
+        reader: BitReader,
+        refs: Cell[],
+        mode: typeof owned | null = null,
+    ) {
+        this._reader = mode === owned ? reader : reader.clone();
+        this._refs = mode === owned ? refs : [...refs];
         this._refsOffset = 0;
     }
 
@@ -530,6 +548,15 @@ export class Slice {
      * Convert slice to cell
      */
     asCell() {
+        if (this.offsetBits === 0 && this.offsetRefs === 0) {
+            const cell = sources.get(this._refs);
+            if (cell) {
+                return cell;
+            }
+        }
+        if (this.remainingBits === 0 && this.remainingRefs === 0) {
+            return Cell.EMPTY;
+        }
         return beginCell().storeSlice(this).endCell();
     }
 
@@ -546,15 +573,13 @@ export class Slice {
      * @returns cloned slice
      */
     clone(fromStart: boolean = false): Slice {
+        const copy = new OwnedSlice(this._reader.clone(), this._refs, owned);
         if (fromStart) {
-            let reader = this._reader.clone();
-            reader.reset();
-            return new Slice(reader, this._refs);
+            copy._reader.reset();
         } else {
-            let res = new Slice(this._reader, this._refs);
-            res._refsOffset = this._refsOffset;
-            return res;
+            copy._refsOffset = this._refsOffset;
         }
+        return copy;
     }
 
     /**
@@ -567,3 +592,10 @@ export class Slice {
 
     private [inspectSymbol] = () => this.toString();
 }
+
+// Keep the internal constructor argument out of the public Slice API.
+const OwnedSlice: new (
+    reader: BitReader,
+    refs: Cell[],
+    mode: typeof owned,
+) => Slice = Slice;
