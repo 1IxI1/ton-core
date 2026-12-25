@@ -20,8 +20,8 @@ describe("TransactionCreditPhase", () => {
         return beginCell().store(storeTransactionCreditPhase(phase)).endCell();
     }
 
-    it.each([7n, 0n, null])("supports both spellings for fees %s", (fees) => {
-        const expected = referenceCell(fees);
+    it.each([7n, 0n, null, undefined])("encodes either name: %s", (fees) => {
+        const expected = referenceCell(fees ?? null);
         const phase = loadTransactionCreditPhase(expected.beginParse());
         expect(phase.credit).toEqual(credit);
         expect(phase.dueFeesCollected).toBe(fees ?? undefined);
@@ -34,11 +34,11 @@ describe("TransactionCreditPhase", () => {
         ).toBe(true);
     });
 
-    it.each([0n, null])("keeps parsed fees in sync when set to %s", (fees) => {
+    it.each([0n, null, undefined])("syncs parsed fees set to %s", (fees) => {
         const phase = loadTransactionCreditPhase(
             referenceCell(7n).beginParse(),
         );
-        const expected = referenceCell(fees);
+        const expected = referenceCell(fees ?? null);
         phase.dueFeesColelcted = fees;
         expect(phase.dueFeesCollected).toBe(fees);
         expect(serialize(phase).equals(expected)).toBe(true);
@@ -48,6 +48,19 @@ describe("TransactionCreditPhase", () => {
         phase.dueFeesCollected = fees;
         expect(phase.dueFeesColelcted).toBe(fees);
         expect(serialize(phase).equals(expected)).toBe(true);
+    });
+
+    it("prevents deleting the alias but allows deleting the legacy field", () => {
+        const original = referenceCell(7n);
+        const phase = loadTransactionCreditPhase(original.beginParse());
+
+        expect(Reflect.deleteProperty(phase, "dueFeesCollected")).toBe(false);
+        expect(phase.dueFeesCollected).toBe(7n);
+        expect(serialize(phase).equals(original)).toBe(true);
+
+        expect(Reflect.deleteProperty(phase, "dueFeesColelcted")).toBe(true);
+        expect(phase.dueFeesCollected).toBeUndefined();
+        expect(serialize(phase).equals(referenceCell(null))).toBe(true);
     });
 
     it("allows either spelling to override fees when copying a parsed phase", () => {

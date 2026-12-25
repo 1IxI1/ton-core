@@ -20,7 +20,11 @@ import {
 //   credit:CurrencyCollection = TrCreditPhase;
 
 export type TransactionCreditPhase = {
-    /** Takes precedence when both spellings are supplied, including null. */
+    /**
+     * Takes precedence when both spellings are supplied.
+     * On parsed phases this property cannot be deleted. Assign undefined or
+     * null to either spelling to clear the fee. A value of 0n is still present.
+     */
     dueFeesCollected?: Maybe<bigint>;
     /** @deprecated Use dueFeesCollected instead. */
     dueFeesColelcted?: Maybe<bigint>;
@@ -29,7 +33,7 @@ export type TransactionCreditPhase = {
 
 // Keep the original enumerable field so spreading a parsed phase copies only one value.
 const dueFeesCollectedAlias = {
-    configurable: true,
+    configurable: false,
     get(this: TransactionCreditPhase) {
         return this.dueFeesColelcted;
     },
