@@ -16,12 +16,15 @@ import { Message } from "./Message";
 import { Dictionary } from "../dict/Dictionary";
 import { StateInit } from "./StateInit";
 import { ExtraCurrency, packExtraCurrencyDict } from "./ExtraCurrency";
+import { withExtraFlags } from "./_extraFlags";
 
 export function internal(src: {
     to: Address | string;
     value: bigint | string;
     extracurrency?: Maybe<ExtraCurrency>;
     bounce?: Maybe<boolean>;
+    /** Use 1n for the new bounce format or 3n to also return body references. */
+    extraFlags?: Maybe<bigint>;
     init?: Maybe<StateInit>;
     body?: Maybe<Cell | string>;
 }): MessageRelaxed {
@@ -65,18 +68,18 @@ export function internal(src: {
 
     // Create message
     return {
-        info: {
+        info: withExtraFlags({
             type: "internal",
             dest: to,
             value: { coins: value, other },
             bounce,
             ihrDisabled: true,
             bounced: false,
-            ihrFee: 0n,
+            ihrFee: src.extraFlags ?? 0n,
             forwardFee: 0n,
             createdAt: 0,
             createdLt: 0n,
-        },
+        }),
         init: src.init ?? undefined,
         body: body,
     };

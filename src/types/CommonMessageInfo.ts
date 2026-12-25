@@ -11,16 +11,17 @@ import { ExternalAddress } from "../address/ExternalAddress";
 import { Builder } from "../boc/Builder";
 import { Slice } from "../boc/Slice";
 import { Maybe } from "../utils/maybe";
+import { InternalMessageFlags, withExtraFlags } from "./_extraFlags";
 import {
     CurrencyCollection,
     loadCurrencyCollection,
     storeCurrencyCollection,
 } from "./CurrencyCollection";
 
-// Source: https://github.com/ton-blockchain/ton/blob/24dc184a2ea67f9c47042b4104bbb4d82289fac1/crypto/block/block.tlb#L123
+// Source: https://github.com/ton-blockchain/ton/blob/master/crypto/block/block.tlb#L126
 // int_msg_info$0 ihr_disabled:Bool bounce:Bool bounced:Bool
 //  src:MsgAddressInt dest:MsgAddressInt
-//  value:CurrencyCollection ihr_fee:Grams fwd_fee:Grams
+//  value:CurrencyCollection extra_flags:(VarUInteger 16) fwd_fee:Grams
 //  created_lt:uint64 created_at:uint32 = CommonMsgInfo;
 // ext_in_msg_info$10 src:MsgAddressExt dest:MsgAddressInt
 //  import_fee:Grams = CommonMsgInfo;
@@ -32,7 +33,7 @@ export type CommonMessageInfo =
     | CommonMessageInfoExternalOut
     | CommonMessageInfoExternalIn;
 
-export type CommonMessageInfoInternal = {
+export type CommonMessageInfoInternal = InternalMessageFlags & {
     type: "internal";
     ihrDisabled: boolean;
     bounce: boolean;
@@ -40,7 +41,6 @@ export type CommonMessageInfoInternal = {
     src: Address;
     dest: Address;
     value: CurrencyCollection;
-    ihrFee: bigint;
     forwardFee: bigint;
     createdLt: bigint;
     createdAt: number;
@@ -70,12 +70,12 @@ export function loadCommonMessageInfo(slice: Slice): CommonMessageInfo {
         const src = slice.loadAddress();
         const dest = slice.loadAddress();
         const value = loadCurrencyCollection(slice);
-        const ihrFee = slice.loadCoins();
+        const extraFlags = slice.loadVarUintBig(4);
         const forwardFee = slice.loadCoins();
         const createdLt = slice.loadUintBig(64);
         const createdAt = slice.loadUint(32);
 
-        return {
+        return withExtraFlags({
             type: "internal",
             ihrDisabled,
             bounce,
@@ -83,11 +83,11 @@ export function loadCommonMessageInfo(slice: Slice): CommonMessageInfo {
             src,
             dest,
             value,
-            ihrFee,
+            ihrFee: extraFlags,
             forwardFee,
             createdLt,
             createdAt,
-        };
+        });
     }
 
     // External In mesage
@@ -129,7 +129,7 @@ export function storeCommonMessageInfo(source: CommonMessageInfo) {
             builder.storeAddress(source.src);
             builder.storeAddress(source.dest);
             builder.store(storeCurrencyCollection(source.value));
-            builder.storeCoins(source.ihrFee);
+            builder.storeVarUint(source.extraFlags ?? source.ihrFee, 4);
             builder.storeCoins(source.forwardFee);
             builder.storeUint(source.createdLt, 64);
             builder.storeUint(source.createdAt, 32);
