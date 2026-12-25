@@ -31,7 +31,7 @@ type Node<T> =
           value: T;
       };
 
-type Edge<T> = {
+export type Edge<T> = {
     label: string;
     node: Node<T>;
 };
@@ -206,7 +206,7 @@ export function detectLabelType(src: string, keyLength: number) {
     return kind;
 }
 
-function writeLabel(src: string, keyLength: number, to: Builder) {
+export function writeLabel(src: string, keyLength: number, to: Builder) {
     let type = detectLabelType(src, keyLength);
     if (type === "short") {
         writeLabelShort(src, to);
