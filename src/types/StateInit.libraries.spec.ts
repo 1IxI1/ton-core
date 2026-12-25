@@ -41,6 +41,15 @@ describe("StateInit libraries", () => {
         expect(parsed?.size).toBe(1);
         expect(parsed?.get(key)?.public).toBe(true);
         expect(parsed?.get(key)?.root.equals(root)).toBe(true);
+        jest.isolateModules(() => {
+            const other =
+                require("./StateInit") as typeof import("./StateInit");
+            const entry = other
+                .loadStateInit(cell.beginParse())
+                .libraries?.get(key);
+            expect(entry?.public).toBe(true);
+            expect(entry?.root.equals(root)).toBe(true);
+        });
     });
 
     it("encodes an empty dictionary as a zero bit and reads it as absent", () => {
