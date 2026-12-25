@@ -27,6 +27,8 @@ export interface StateInit {
     libraries?: Maybe<Dictionary<bigint, SimpleLibrary>>;
 }
 
+const libraryKey = Dictionary.Keys.BigUint(256);
+
 export function loadStateInit(slice: Slice): StateInit {
     // Split Depth
     let splitDepth: Maybe<number>;
@@ -45,20 +47,18 @@ export function loadStateInit(slice: Slice): StateInit {
     let data = slice.loadMaybeRef();
 
     // Libs
-    let libraries: Maybe<Dictionary<bigint, SimpleLibrary>> = slice.loadDict(
-        Dictionary.Keys.BigUint(256),
-        SimpleLibraryValue,
-    );
-    if (libraries.size === 0) {
-        libraries = undefined;
-    }
+    const libraryRoot = slice.loadMaybeRef();
+    const libraries =
+        libraryRoot && !libraryRoot.isExotic
+            ? Dictionary.loadDirect(libraryKey, SimpleLibraryValue, libraryRoot)
+            : undefined;
 
     return {
         splitDepth,
         special,
         code,
         data,
-        libraries,
+        libraries: libraries?.size ? libraries : undefined,
     };
 }
 
@@ -78,6 +78,6 @@ export function storeStateInit(src: StateInit) {
         }
         builder.storeMaybeRef(src.code);
         builder.storeMaybeRef(src.data);
-        builder.storeDict(src.libraries);
+        builder.storeDict(src.libraries, libraryKey, SimpleLibraryValue);
     };
 }
