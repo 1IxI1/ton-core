@@ -240,11 +240,16 @@ function writeCellToBuilder(
     sizeBytes: number,
     to: BitBuilder,
 ) {
+    const bits = cell.bits;
     let d1 = getRefsDescriptor(cell.refs, cell.mask.value, cell.type);
-    let d2 = getBitsDescriptor(cell.bits);
+    let d2 = getBitsDescriptor(bits);
     to.writeUint(d1, 8);
     to.writeUint(d2, 8);
-    to.writeBuffer(bitsToPaddedBuffer(cell.bits));
+    if (bits.length > 0) {
+        to.writeBuffer(
+            bits.subbuffer(0, bits.length) ?? bitsToPaddedBuffer(bits),
+        );
+    }
     for (let r of refs) {
         to.writeUint(r, sizeBytes * 8);
     }
@@ -265,11 +270,11 @@ export function serializeBoc(
     let flags = 0;
     let sizeBytes = Math.max(Math.ceil(bitsForNumber(cellsNum, "uint") / 8), 1);
     let totalCellSize: number = 0;
-    let index: number[] = [];
+    const index: number[] | null = has_idx ? [] : null;
     for (let c of allCells) {
         let sz = calcCellSize(c.cell, sizeBytes);
         totalCellSize += sz;
-        index.push(totalCellSize);
+        index?.push(totalCellSize);
     }
     let offsetBytes = Math.max(
         Math.ceil(bitsForNumber(totalCellSize, "uint") / 8),
@@ -301,7 +306,7 @@ export function serializeBoc(
     builder.writeUint(0, sizeBytes * 8); // Absent num
     builder.writeUint(totalCellSize, offsetBytes * 8); // Total cell size
     builder.writeUint(0, sizeBytes * 8); // Root id == 0
-    if (has_idx) {
+    if (index) {
         // Index
         for (let i = 0; i < cellsNum; i++) {
             builder.writeUint(index[i], offsetBytes * 8);
