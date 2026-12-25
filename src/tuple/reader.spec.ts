@@ -35,6 +35,17 @@ describe("tuple", () => {
         expect(() => reader.peek()).toThrow("EOF");
     });
 
+    it("should round positive skips up and ignore nonpositive counts", () => {
+        const reader = new TupleReader([
+            { type: "int", value: 1n },
+            { type: "int", value: 2n },
+            { type: "int", value: 3n },
+        ]);
+        expect(reader.skip(-1).skip(0).remaining).toBe(3);
+        expect(reader.skip(1.5).readNumber()).toBe(3);
+        expect(reader.remaining).toBe(0);
+    });
+
     it.each([
         Number.MIN_SAFE_INTEGER,
         Number.MAX_SAFE_INTEGER,
@@ -179,13 +190,18 @@ describe("tuple", () => {
         expect(direct.remaining).toBe(1);
         expect(direct.readNumber()).toBe(1);
 
-        const nested = new TupleReader([
-            {
-                type: "tuple",
-                items: [item, { type: "tuple", items: [item, item] }],
-            },
-        ]);
+        const pair: TupleItem[] = [
+            item,
+            { type: "tuple", items: [item, item] },
+        ];
+        const nested = new TupleReader([{ type: "tuple", items: pair }]);
         expect(() => nested.readLispList()).toThrow(invalid);
+        const nestedDirect = new TupleReader([
+            ...pair,
+            { type: "int", value: 42n },
+        ]);
+        expect(() => nestedDirect.readLispListDirect()).toThrow(invalid);
+        expect(nestedDirect.readNumber()).toBe(42);
     });
 
     it("should raise error on nontuple element in chain", () => {

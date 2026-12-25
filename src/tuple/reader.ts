@@ -20,37 +20,39 @@ function toSafeInteger(value: bigint, alt: string) {
 
 export class TupleReader {
     private readonly items: TupleItem[];
-    private offset = 0;
 
     constructor(items: TupleItem[]) {
-        this.items = [...items];
+        // Consume from the end so we can release items without shifting the rest.
+        this.items = [...items].reverse();
     }
 
     get remaining() {
-        return this.items.length - this.offset;
+        return this.items.length;
     }
 
     peek() {
         if (this.remaining === 0) {
             throw Error("EOF");
         }
-        return this.items[this.offset];
+        return this.items[this.remaining - 1];
     }
 
     pop() {
-        const res = this.peek();
-        this.offset++;
-        return res;
+        const item = this.items.pop();
+        if (item === undefined) {
+            throw Error("EOF");
+        }
+        return item;
     }
 
     skip(num: number = 1) {
         // Match repeated pop() calls, including consuming the rest before EOF.
         if (num > this.remaining) {
-            this.offset = this.items.length;
+            this.items.length = 0;
             throw Error("EOF");
         }
         if (num > 0) {
-            this.offset += Math.ceil(num);
+            this.items.length -= Math.ceil(num);
         }
         return this;
     }
@@ -185,9 +187,9 @@ export class TupleReader {
             return [];
         }
 
-        const tail = TupleReader.lispTail(this.items[this.offset]);
-        this.offset++;
-        return TupleReader.readLispList(tail, [head]);
+        // Leave an invalid tail on the stack.
+        TupleReader.lispTail(this.remaining === 0 ? undefined : this.peek());
+        return TupleReader.readLispList(this.pop(), [head]);
     }
 
     readLispList() {
