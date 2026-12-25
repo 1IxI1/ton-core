@@ -37,6 +37,11 @@ export type DictionaryValue<V> = {
     parse(src: Slice): V;
 };
 
+const parseInline = Symbol("parseInline");
+type ValueParser<V> = DictionaryValue<V>["parse"] & {
+    [parseInline]?: (src: Slice) => V;
+};
+
 export class Dictionary<K extends DictionaryKeyTypes, V> {
     static Keys = {
         /**
@@ -252,7 +257,7 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
         }
         let cell = slice.loadMaybeRef();
         if (cell && !cell.isExotic) {
-            return Dictionary.loadDirect<K, V>(key, value, cell.beginParse());
+            return Dictionary.loadDirect<K, V>(key, value, cell);
         } else {
             return Dictionary.empty<K, V>(key, value);
         }
@@ -261,6 +266,7 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
     /**
      * Low level method for rare dictionaries from system contracts.
      * Loads dictionary from slice directly without going to the ref.
+     * Built-in value parsers leave subsequent fields in a supplied Slice.
      *
      * @param key key description
      * @param value value description
@@ -275,13 +281,16 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
         if (!sc) {
             return Dictionary.empty<K, V>(key, value);
         }
-        let slice: Slice;
-        if (sc instanceof Cell) {
-            slice = sc.beginParse();
-        } else {
-            slice = sc;
-        }
-        let values = parseDict(slice, key.bits, value.parse.bind(value));
+        const slice = sc instanceof Cell ? sc.beginParse() : sc;
+        const parse: ValueParser<V> = value.parse;
+        const readInline = parse[parseInline];
+        const values = parseDict(slice, key.bits, (src) => {
+            // Only a root leaf in a caller-supplied slice can precede other fields.
+            if (src === sc && readInline) {
+                return readInline(src);
+            }
+            return parse.call(value, src);
+        });
         let prepare = new Map<string, V>();
         for (let [k, v] of values) {
             prepare.set(serializeInternalKey(key.parse(k)), v);
@@ -634,16 +643,23 @@ function createBitStringKey(bits: number): DictionaryKey<BitString> {
     };
 }
 
+function createValueParser<V>(read: (src: Slice) => V): ValueParser<V> {
+    const parse: ValueParser<V> = (src) => {
+        const value = read(src);
+        src.endParse();
+        return value;
+    };
+    // Keep the reader on the parser so overriding parse also replaces it.
+    parse[parseInline] = read;
+    return parse;
+}
+
 function createIntValue(bits: number): DictionaryValue<number> {
     return {
         serialize: (src, buidler) => {
             buidler.storeInt(src, bits);
         },
-        parse: (src) => {
-            let value = src.loadInt(bits);
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadInt(bits)),
     };
 }
 
@@ -652,11 +668,7 @@ function createBigIntValue(bits: number): DictionaryValue<bigint> {
         serialize: (src, buidler) => {
             buidler.storeInt(src, bits);
         },
-        parse: (src) => {
-            let value = src.loadIntBig(bits);
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadIntBig(bits)),
     };
 }
 
@@ -665,11 +677,7 @@ function createBigVarIntValue(bits: number): DictionaryValue<bigint> {
         serialize: (src, buidler) => {
             buidler.storeVarInt(src, bits);
         },
-        parse: (src) => {
-            let value = src.loadVarIntBig(bits);
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadVarIntBig(bits)),
     };
 }
 
@@ -678,11 +686,7 @@ function createBigVarUintValue(bits: number): DictionaryValue<bigint> {
         serialize: (src, buidler) => {
             buidler.storeVarUint(src, bits);
         },
-        parse: (src) => {
-            let value = src.loadVarUintBig(bits);
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadVarUintBig(bits)),
     };
 }
 
@@ -691,11 +695,7 @@ function createUintValue(bits: number): DictionaryValue<number> {
         serialize: (src, buidler) => {
             buidler.storeUint(src, bits);
         },
-        parse: (src) => {
-            let value = src.loadUint(bits);
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadUint(bits)),
     };
 }
 
@@ -704,11 +704,7 @@ function createBigUintValue(bits: number): DictionaryValue<bigint> {
         serialize: (src, buidler) => {
             buidler.storeUint(src, bits);
         },
-        parse: (src) => {
-            let value = src.loadUintBig(bits);
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadUintBig(bits)),
     };
 }
 
@@ -717,11 +713,7 @@ function createBooleanValue(): DictionaryValue<boolean> {
         serialize: (src, buidler) => {
             buidler.storeBit(src);
         },
-        parse: (src) => {
-            let value = src.loadBit();
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadBit()),
     };
 }
 
@@ -730,11 +722,7 @@ function createAddressValue(): DictionaryValue<Address> {
         serialize: (src, buidler) => {
             buidler.storeAddress(src);
         },
-        parse: (src) => {
-            let addr = src.loadAddress();
-            src.endParse();
-            return addr;
-        },
+        parse: createValueParser((src) => src.loadAddress()),
     };
 }
 
@@ -743,11 +731,7 @@ function createCellValue(): DictionaryValue<Cell> {
         serialize: (src, buidler) => {
             buidler.storeRef(src);
         },
-        parse: (src) => {
-            let value = src.loadRef();
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadRef()),
     };
 }
 
@@ -759,11 +743,7 @@ function createDictionaryValue<K extends DictionaryKeyTypes, V>(
         serialize: (src, builder) => {
             src.store(builder, key, value);
         },
-        parse: (src) => {
-            let dict = Dictionary.load(key, value, src);
-            src.endParse();
-            return dict;
-        },
+        parse: createValueParser((src) => Dictionary.load(key, value, src)),
     };
 }
 
@@ -775,11 +755,7 @@ function createBufferValue(size: number): DictionaryValue<Buffer> {
             }
             buidler.storeBuffer(src);
         },
-        parse: (src) => {
-            let value = src.loadBuffer(size);
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadBuffer(size)),
     };
 }
 
@@ -791,10 +767,6 @@ function createBitStringValue(bits: number): DictionaryValue<BitString> {
             }
             builder.storeBits(src);
         },
-        parse: (src) => {
-            let value = src.loadBits(bits);
-            src.endParse();
-            return value;
-        },
+        parse: createValueParser((src) => src.loadBits(bits)),
     };
 }
