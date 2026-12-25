@@ -47,15 +47,17 @@ export function loadMasterchainStateExtra(cs: Slice): MasterchainStateExtra {
         cs.loadRef();
     }
 
-    // Read config
-    let configAddress = cs.loadUintBig(256);
-    let config = Dictionary.load(
+    // ConfigParams stores a mandatory reference to the Hashmap root.
+    const configAddress = cs.loadUintBig(256);
+    const configRoot = cs.loadRef();
+    const config = Dictionary.loadDirect(
         Dictionary.Keys.Int(32),
         Dictionary.Values.Cell(),
-        cs,
+        configRoot.isExotic ? null : configRoot,
     );
 
-    // Rad global balance
+    // Skip the referenced validator info and block history.
+    cs.loadRef();
     const globalBalance = loadCurrencyCollection(cs);
 
     return {

@@ -19,12 +19,20 @@ export type ShardIdent = {
     shardPrefix: bigint;
 };
 
+function checkShardPrefixBits(bits: number) {
+    if (bits < 0 || bits > 60) {
+        throw Error("Invalid shard prefix length");
+    }
+}
+
 export function loadShardIdent(slice: Slice): ShardIdent {
     if (slice.loadUint(2) !== 0) {
         throw Error("Invalid data");
     }
+    const shardPrefixBits = slice.loadUint(6);
+    checkShardPrefixBits(shardPrefixBits);
     return {
-        shardPrefixBits: slice.loadUint(6),
+        shardPrefixBits,
         workchainId: slice.loadInt(32),
         shardPrefix: slice.loadUintBig(64),
     };
@@ -32,6 +40,7 @@ export function loadShardIdent(slice: Slice): ShardIdent {
 
 export function storeShardIdent(src: ShardIdent) {
     return (builder: Builder) => {
+        checkShardPrefixBits(src.shardPrefixBits);
         builder.storeUint(0, 2);
         builder.storeUint(src.shardPrefixBits, 6);
         builder.storeInt(src.workchainId, 32);
