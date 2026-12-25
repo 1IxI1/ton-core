@@ -107,7 +107,7 @@ export class BitReader {
     /**
      * Load buffer
      * @param bytes number of bytes
-     * @returns new buffer
+     * @returns a shared view if byte-aligned, otherwise a copy
      */
     loadBuffer(bytes: number) {
         let buf = this._preloadBuffer(bytes, this._offset);
@@ -118,7 +118,7 @@ export class BitReader {
     /**
      * Preload buffer
      * @param bytes number of bytes
-     * @returns new buffer
+     * @returns a shared view if byte-aligned, otherwise a copy
      */
     preloadBuffer(bytes: number) {
         return this._preloadBuffer(bytes, this._offset);
@@ -468,18 +468,11 @@ export class BitReader {
     }
 
     private _preloadBuffer(bytes: number, offset: number): Buffer {
-        // Try to load fast
-        let fastBuffer = this._bits.subbuffer(offset, bytes * 8);
-        if (fastBuffer) {
-            return fastBuffer;
+        const buffer = this._bits.subbuffer(offset, bytes * 8, true);
+        if (!buffer) {
+            throw new Error(`Invalid buffer length: ${bytes}`);
         }
-
-        // Load slow
-        let buf = Buffer.alloc(bytes);
-        for (let i = 0; i < bytes; i++) {
-            buf[i] = Number(this._preloadUint(8, offset + i * 8));
-        }
-        return buf;
+        return buffer;
     }
 
     private _loadInternalAddress() {

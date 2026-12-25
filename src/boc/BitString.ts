@@ -113,18 +113,23 @@ export class BitString {
     }
 
     /**
-     * Try to get a buffer from the bitstring without allocations
+     * Get whole bytes from the bitstring, sharing the underlying buffer when aligned
      * @param offset offset in bits
      * @param length length in bits
-     * @returns buffer if the bitstring is aligned to bytes, null otherwise
+     * @param allowCopy copy bytes if the start is not byte-aligned
+     * @returns null for partial bytes or if an unaligned copy is required but disabled
      */
-    subbuffer(offset: number, length: number) {
+    subbuffer(offset: number, length: number, allowCopy = false) {
         // Check offset
-        if (offset > this._length) {
+        if (
+            !Number.isSafeInteger(offset) ||
+            offset < 0 ||
+            offset > this._length
+        ) {
             throw new Error(`Offset ${offset} is out of bounds`);
         }
-        if (offset < 0) {
-            throw new Error(`Offset ${offset} is out of bounds`);
+        if (length < 0) {
+            throw new Error(`Length ${length} is out of bounds`);
         }
         if (offset + length > this._length) {
             throw new Error(
@@ -136,14 +141,25 @@ export class BitString {
         if (length % 8 !== 0) {
             return null;
         }
-        if ((this._offset + offset) % 8 !== 0) {
+        const absolute = this._offset + offset;
+        const shift = absolute % 8;
+        const start = Math.floor(absolute / 8);
+        const bytes = length / 8;
+        if (shift === 0) {
+            return this._data.subarray(start, start + bytes);
+        }
+        if (!allowCopy) {
             return null;
         }
 
-        // Create substring
-        let start = (this._offset + offset) >> 3;
-        let end = start + (length >> 3);
-        return this._data.subarray(start, end);
+        // Each unaligned byte spans two adjacent source bytes, most significant bit first.
+        const result = Buffer.alloc(bytes);
+        for (let i = 0; i < bytes; i++) {
+            result[i] =
+                (this._data[start + i] << shift) |
+                (this._data[start + i + 1] >>> (8 - shift));
+        }
+        return result;
     }
 
     /**
