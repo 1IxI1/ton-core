@@ -468,11 +468,20 @@ export class BitReader {
     }
 
     private _preloadBuffer(bytes: number, offset: number): Buffer {
-        const buffer = this._bits.subbuffer(offset, bytes * 8, true);
-        if (!buffer) {
+        if (!Number.isSafeInteger(bytes) || bytes < 0) {
             throw new Error(`Invalid buffer length: ${bytes}`);
         }
-        return buffer;
+        const buffer = this._bits.subbuffer(offset, bytes * 8, true);
+        if (buffer !== null) {
+            return buffer;
+        }
+
+        // Older BitString implementations ignore allowCopy for unaligned reads.
+        const result = Buffer.alloc(bytes);
+        for (let i = 0; i < bytes; i++) {
+            result[i] = Number(this._preloadUint(8, offset + i * 8));
+        }
+        return result;
     }
 
     private _loadInternalAddress() {

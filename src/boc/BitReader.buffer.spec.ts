@@ -46,6 +46,25 @@ describe("BitReader buffers", () => {
         expect(loaded[0]).toBe(0xab);
     });
 
+    it("reads unaligned bytes with a two-argument subbuffer override", () => {
+        class LegacyBitString extends BitString {
+            override subbuffer(offset: number, length: number) {
+                return super.subbuffer(offset, length);
+            }
+        }
+
+        // One leading bit followed by 0xabcd.
+        const bits = new LegacyBitString(Buffer.from("d5e680", "hex"), 0, 17);
+        const reader = new BitReader(bits, 1);
+        expect(() => reader.loadBuffer(3)).toThrow(/out of bounds/);
+        expect(reader.offset).toBe(1);
+        expect(reader.preloadBuffer(2).toString("hex")).toBe("abcd");
+        expect(reader.offset).toBe(1);
+        expect(reader.loadBuffer(2).toString("hex")).toBe("abcd");
+        expect(reader.remaining).toBe(0);
+        expect(reader.loadBuffer(0)).toHaveLength(0);
+    });
+
     it("checks the view bounds before advancing the reader", () => {
         const view = new BitString(Buffer.alloc(4), 3, 17);
         const reader = new BitReader(view, 2);
@@ -56,13 +75,15 @@ describe("BitReader buffers", () => {
         expect(reader.remaining).toBe(7);
     });
 
-    it("rejects negative and fractional byte counts without moving", () => {
+    it("rejects invalid byte counts without moving", () => {
         const bits = new BitString(Buffer.alloc(3), 0, 24);
         for (const offset of [0, 1]) {
             const reader = new BitReader(bits, offset);
-            expect(() => reader.loadBuffer(-1)).toThrow();
-            expect(() => reader.loadBuffer(0.5)).toThrow();
-            expect(reader.offset).toBe(offset);
+            for (const bytes of [-1, 0.5, NaN, Infinity]) {
+                expect(() => reader.preloadBuffer(bytes)).toThrow();
+                expect(() => reader.loadBuffer(bytes)).toThrow();
+                expect(reader.offset).toBe(offset);
+            }
         }
     });
 });
