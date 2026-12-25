@@ -135,7 +135,7 @@ export function storeTransaction(src: Transaction) {
         msgBuilder.storeDict(
             src.outMessages,
             Dictionary.Keys.Uint(15),
-            MessageValue,
+            src.outMessages.valueCodec ?? MessageValue,
         );
         builder.storeRef(msgBuilder);
 

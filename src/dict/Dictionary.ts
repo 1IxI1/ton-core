@@ -311,6 +311,11 @@ export class Dictionary<K extends DictionaryKeyTypes, V> {
         return this._map.size;
     }
 
+    /** The configured value codec, or null if it is supplied only at write time. */
+    get valueCodec(): DictionaryValue<V> | null {
+        return this._value;
+    }
+
     get(key: K): V | undefined {
         return this._map.get(serializeInternalKey(key));
     }

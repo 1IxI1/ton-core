@@ -8,8 +8,9 @@
 
 import { beginCell } from "../boc/Builder";
 import { Cell } from "../boc/Cell";
-import { Dictionary } from "../dict/Dictionary";
-import { Message, MessageValue } from "./Message";
+import { Dictionary, DictionaryValue } from "../dict/Dictionary";
+import { storeCommonMessageInfo } from "./CommonMessageInfo";
+import { Message, MessageValue, storeMessage } from "./Message";
 import { loadTransaction, storeTransaction } from "./Transaction";
 
 describe("Transaction encoding", () => {
@@ -36,6 +37,41 @@ describe("Transaction encoding", () => {
         ).set(0, tx.outMessages.get(0)!);
         const stored = beginCell().store(storeTransaction(tx)).endCell();
         expect(stored.equals(cell)).toBe(true);
+    });
+
+    it("respects a custom outgoing message codec that stores a short body by reference", () => {
+        const tx = loadTransaction(cell.beginParse());
+        const info = tx.outMessages.get(0)!.info;
+        const body = beginCell().storeUint(42, 32).endCell();
+        const codec: DictionaryValue<Message> = {
+            serialize(message, builder) {
+                builder.storeRef(
+                    beginCell().store(
+                        storeMessage(message, { forceRef: true }),
+                    ),
+                );
+            },
+            parse: MessageValue.parse,
+        };
+        tx.outMessages = Dictionary.empty(Dictionary.Keys.Uint(15), codec).set(
+            0,
+            { info, body },
+        );
+
+        const stored = beginCell().store(storeTransaction(tx)).endCell();
+        const messages = stored.refs[0].beginParse();
+        messages.loadMaybeRef(); // in_msg
+        const outgoing = messages.loadDict(
+            Dictionary.Keys.Uint(15),
+            Dictionary.Values.Cell(),
+        );
+        const expected = beginCell()
+            .store(storeCommonMessageInfo(info))
+            .storeBit(false) // no init
+            .storeBit(true) // body by reference
+            .storeRef(body)
+            .endCell();
+        expect(outgoing.get(0)!.equals(expected)).toBe(true);
     });
 
     it("excludes surrounding bits and preceding references from raw", () => {
