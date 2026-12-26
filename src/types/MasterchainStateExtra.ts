@@ -50,11 +50,11 @@ export function loadMasterchainStateExtra(cs: Slice): MasterchainStateExtra {
     // ConfigParams stores a mandatory reference to the Hashmap root.
     const configAddress = cs.loadUintBig(256);
     const configRoot = cs.loadRef();
-    const config = Dictionary.loadDirect(
-        Dictionary.Keys.Int(32),
-        Dictionary.Values.Cell(),
-        configRoot.isExotic ? null : configRoot.beginParse(),
-    );
+    const key = Dictionary.Keys.Int(32);
+    const value = Dictionary.Values.Cell();
+    const config = configRoot.isExotic
+        ? Dictionary.empty(key, value)
+        : configRoot.beginParse().loadDictDirect(key, value);
 
     // Skip the referenced validator info and block history.
     cs.loadRef();

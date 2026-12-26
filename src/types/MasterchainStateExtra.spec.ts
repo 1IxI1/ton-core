@@ -13,6 +13,12 @@ describe("MasterchainStateExtra", () => {
             const { extras } = other.loadShardStateUnsplit(proof.beginParse());
             expect(extras?.config.size).toBe(30);
             expect(extras?.globalBalance.other?.get(239)).toBe(666666666666n);
+            const local = loadShardStateUnsplit(proof.beginParse()).extras!;
+            const expected = beginCell()
+                .storeDictDirect(local.config)
+                .endCell();
+            const copy = beginCell().storeDictDirect(extras!.config).endCell();
+            expect(copy.equals(expected)).toBe(true);
         });
     });
 
