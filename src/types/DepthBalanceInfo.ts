@@ -8,9 +8,9 @@
 
 import { Builder } from "../boc/Builder";
 import { Slice } from "../boc/Slice";
+import { loadAccountBalance } from "./AccountStorage";
 import {
     CurrencyCollection,
-    loadCurrencyCollection,
     storeCurrencyCollection,
 } from "./CurrencyCollection";
 
@@ -26,7 +26,7 @@ export function loadDepthBalanceInfo(slice: Slice): DepthBalanceInfo {
     let splitDepth = slice.loadUint(5);
     return {
         splitDepth,
-        balance: loadCurrencyCollection(slice),
+        balance: loadAccountBalance(slice),
     };
 }
 

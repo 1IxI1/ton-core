@@ -9,7 +9,9 @@
 import { beginCell, Builder } from "../boc/Builder";
 import { Slice } from "../boc/Slice";
 import { Dictionary, DictionaryValue } from "../dict/Dictionary";
+import { parseDict } from "../dict/parseDict";
 import { buildTree, Edge, writeLabel } from "../dict/serializeDict";
+import { hasPrunedBalance } from "./AccountStorage";
 import {
     DepthBalanceInfo,
     loadDepthBalanceInfo,
@@ -29,38 +31,69 @@ export type ShardAccountRef = {
     depthBalanceInfo: DepthBalanceInfo;
 };
 
+const prunedAccounts = new WeakSet<ShardAccount>();
+
 export const ShardAccountRefValue: DictionaryValue<ShardAccountRef> = {
     parse: (cs: Slice) => {
-        let depthBalanceInfo = loadDepthBalanceInfo(cs);
-        let shardAccount = loadShardAccount(cs);
+        const depthBalanceInfo = loadDepthBalanceInfo(cs);
+        const pruned = cs.preloadRef().isExotic;
+        const shardAccount = loadShardAccount(cs);
+        if (pruned) {
+            prunedAccounts.add(shardAccount);
+        }
         return {
             depthBalanceInfo,
             shardAccount,
         };
     },
     serialize(src, builder) {
-        builder.store(storeDepthBalanceInfo(src.depthBalanceInfo));
-        builder.store(storeShardAccount(src.shardAccount));
+        const { shardAccount, depthBalanceInfo } = src;
+        if (
+            prunedAccounts.has(shardAccount) &&
+            shardAccount.account === undefined &&
+            !(
+                "prunedAccountRef" in shardAccount &&
+                shardAccount.prunedAccountRef
+            )
+        ) {
+            throw new Error("Cannot store a missing pruned account");
+        }
+        if (
+            hasPrunedBalance(depthBalanceInfo.balance) ||
+            (shardAccount.account &&
+                hasPrunedBalance(shardAccount.account.storage.balance))
+        ) {
+            throw new Error("Cannot store a pruned account balance");
+        }
+        builder.store(storeDepthBalanceInfo(depthBalanceInfo));
+        builder.store(storeShardAccount(shardAccount));
     },
 };
 
-// Dictionary.load skips pruned branches. Their visible siblings alone cannot
-// supply the totals required to write a complete ShardAccounts.
+// Only skipped trie branches hide keys. A pruned reference inside a known
+// leaf can be preserved or replaced without rebuilding the dictionary.
 const partialAccounts = new WeakSet<Dictionary<bigint, ShardAccountRef>>();
 
 export function loadShardAccounts(
     cs: Slice,
 ): Dictionary<bigint, ShardAccountRef> {
-    const root = cs.preloadMaybeRef();
-    const accounts = Dictionary.load(
-        Dictionary.Keys.BigUint(256),
-        ShardAccountRefValue,
-        cs,
-    );
-    loadDepthBalanceInfo(cs);
-    if (root && (root.isExotic || root.level() > 0)) {
+    const root = cs.loadMaybeRef();
+    const key = Dictionary.Keys.BigUint(256);
+    const accounts = Dictionary.empty(key, ShardAccountRefValue);
+    if (root?.isExotic) {
         partialAccounts.add(accounts);
+    } else if (root) {
+        const values = parseDict(
+            root.beginParse(),
+            key.bits,
+            ShardAccountRefValue.parse,
+            () => partialAccounts.add(accounts),
+        );
+        for (const [id, value] of values) {
+            accounts.set(id, value);
+        }
     }
+    loadDepthBalanceInfo(cs);
     return accounts;
 }
 

@@ -8,6 +8,7 @@
 
 import { Builder } from "../boc/Builder";
 import { Slice } from "../boc/Slice";
+import { Dictionary } from "../dict/Dictionary";
 import {
     AccountState,
     loadAccountState,
@@ -29,10 +30,37 @@ export type AccountStorage = {
     state: AccountState;
 };
 
+// Unlike account code or data, the extra currency trie contains only
+// integers. A pruned branch here always hides amounts.
+const partialBalances = new WeakSet<
+    CurrencyCollection | Dictionary<number, bigint>
+>();
+
+export function loadAccountBalance(slice: Slice) {
+    const refs = slice.remainingRefs;
+    const root = refs ? slice.preloadRef() : null;
+    const balance = loadCurrencyCollection(slice);
+    if (
+        root &&
+        slice.remainingRefs < refs &&
+        (root.isExotic || root.level() > 0)
+    ) {
+        partialBalances.add(balance);
+        if (balance.other) {
+            partialBalances.add(balance.other);
+        }
+    }
+    return balance;
+}
+
+export function hasPrunedBalance(balance: CurrencyCollection) {
+    return partialBalances.has(balance.other ?? balance);
+}
+
 export function loadAccountStorage(slice: Slice): AccountStorage {
     return {
         lastTransLt: slice.loadUintBig(64),
-        balance: loadCurrencyCollection(slice),
+        balance: loadAccountBalance(slice),
         state: loadAccountState(slice),
     };
 }

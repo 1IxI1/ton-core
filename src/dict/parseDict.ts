@@ -22,6 +22,7 @@ function doParse<V>(
     n: number,
     res: Map<bigint, V>,
     extractor: (src: Slice) => V,
+    onPruned?: () => void,
 ) {
     // Reading label
     let lb0 = slice.loadBit() ? 1 : 0;
@@ -69,7 +70,10 @@ function doParse<V>(
                 n - prefixLength - 1,
                 res,
                 extractor,
+                onPruned,
             );
+        } else {
+            onPruned?.();
         }
         if (!right.isExotic) {
             doParse(
@@ -78,7 +82,10 @@ function doParse<V>(
                 n - prefixLength - 1,
                 res,
                 extractor,
+                onPruned,
             );
+        } else {
+            onPruned?.();
         }
     }
 }
@@ -87,10 +94,11 @@ export function parseDict<V>(
     sc: Slice | null,
     keySize: number,
     extractor: (src: Slice) => V,
+    onPruned?: () => void,
 ) {
     let res: Map<bigint, V> = new Map();
     if (sc) {
-        doParse("", sc, keySize, res, extractor);
+        doParse("", sc, keySize, res, extractor, onPruned);
     }
     return res;
 }

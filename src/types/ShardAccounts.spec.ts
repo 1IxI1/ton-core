@@ -19,8 +19,29 @@ function serialize(accounts: Dictionary<bigint, ShardAccountRef>) {
     return beginCell().store(storeShardAccounts(accounts)).endCell();
 }
 
-// Hand-built ahmn_leaf with an uninitialized account and no anycast.
-function leaf(label: Builder, id: bigint, coins: number, other?: Cell) {
+function pruned(cell: Cell) {
+    return beginCell()
+        .storeUint(1, 8)
+        .storeUint(1, 8)
+        .storeBuffer(cell.hash(0))
+        .storeUint(cell.depth(0), 16)
+        .endCell({ exotic: true });
+}
+
+function pruneRef(cell: Cell, index: number) {
+    const refs = [...cell.refs];
+    refs[index] = pruned(refs[index]);
+    return new Cell({ bits: cell.bits, refs });
+}
+
+// Hand-built ahmn_leaf with no anycast.
+function leaf(
+    label: Builder,
+    id: bigint,
+    coins: number,
+    other?: Cell,
+    data?: Cell,
+) {
     const account = beginCell()
         .storeUint(0b1100, 4) // account$1, addr_std$10, no anycast
         .storeUint(0, 8)
@@ -28,8 +49,12 @@ function leaf(label: Builder, id: bigint, coins: number, other?: Cell) {
         .storeUint(0, 3 + 3 + 3 + 32 + 1) // StorageInfo
         .storeUint(7, 64)
         .storeCoins(coins)
-        .storeMaybeRef(other)
-        .storeUint(0, 2);
+        .storeMaybeRef(other);
+    if (data) {
+        account.storeUint(0b100010, 6).storeRef(data); // active with only StateInit.data
+    } else {
+        account.storeUint(0, 2);
+    }
     return label
         .storeUint(0, 5)
         .storeCoins(coins)
@@ -37,6 +62,21 @@ function leaf(label: Builder, id: bigint, coins: number, other?: Cell) {
         .storeRef(account)
         .storeUint(42, 256)
         .storeUint(7, 64)
+        .endCell();
+}
+
+function zeroLeaf(other?: Cell, data?: Cell) {
+    const label = beginCell().storeUint(0b110, 3).storeUint(256, 9);
+    return leaf(label, 0n, 91, other, data);
+}
+
+function wrap(root: Cell | Builder, coins: number, other?: Cell) {
+    return beginCell()
+        .storeBit(1)
+        .storeRef(root)
+        .storeUint(0, 5)
+        .storeCoins(coins)
+        .storeMaybeRef(other)
         .endCell();
 }
 
@@ -51,12 +91,16 @@ function twoAccounts(left: Cell, right: Cell, coins: number, other?: Cell) {
         .storeUint(0, 5)
         .storeCoins(coins)
         .storeMaybeRef(other);
+    return wrap(root, coins, other);
+}
+
+// Currency IDs 0 and 1 share 31 leading zeroes.
+function pair(amount: bigint) {
     return beginCell()
-        .storeBit(1)
-        .storeRef(root)
-        .storeUint(0, 5)
-        .storeCoins(coins)
-        .storeMaybeRef(other)
+        .storeUint(0b110, 3)
+        .storeUint(31, 6)
+        .storeRef(beginCell().storeUint(0, 2).storeVarUint(amount, 5))
+        .storeRef(beginCell().storeUint(0, 2).storeVarUint(13, 5))
         .endCell();
 }
 
@@ -130,14 +174,6 @@ describe("ShardAccounts", () => {
     });
 
     it("adds extra currencies by ID and consumes exactly the wrapper's bits and refs", () => {
-        // Currency IDs 0 and 1 share 31 leading zeroes.
-        const pair = (amount: bigint) =>
-            beginCell()
-                .storeUint(0b110, 3)
-                .storeUint(31, 6)
-                .storeRef(beginCell().storeUint(0, 2).storeVarUint(amount, 5))
-                .storeRef(beginCell().storeUint(0, 2).storeVarUint(13, 5))
-                .endCell();
         const one = beginCell()
             .storeUint(0b110, 3)
             .storeUint(32, 6)
@@ -169,15 +205,85 @@ describe("ShardAccounts", () => {
         );
     });
 
+    it("accepts a restored account in the dictionary returned by the reader", () => {
+        const complete = zeroLeaf();
+        const expected = wrap(complete, 91);
+        const proof = wrap(pruneRef(complete, 0), 91);
+        const accounts = loadShardAccounts(proof.beginParse());
+        const { shardAccount } = accounts.get(0n)!;
+        expect(shardAccount.account).toBeUndefined();
+        if ("prunedAccountRef" in shardAccount) {
+            expect(serialize(accounts).equals(proof)).toBe(true);
+            delete shardAccount.prunedAccountRef;
+        }
+        expect(() => serialize(accounts)).toThrow(/pruned/);
+        shardAccount.account = loadShardAccounts(expected.beginParse()).get(
+            0n,
+        )!.shardAccount.account;
+        expect(serialize(accounts).equals(expected)).toBe(true);
+    });
+
+    it("retains a pruned StateInit.data reference in a known account", () => {
+        const data = pruned(beginCell().storeUint(123, 32).endCell());
+        const proof = wrap(zeroLeaf(undefined, data), 91);
+        const accounts = loadShardAccounts(proof.beginParse());
+        expect(serialize(accounts).equals(proof)).toBe(true);
+    });
+
+    it("requires complete leaf amounts even when the wrapper total is visible", () => {
+        const amounts = pair(17n);
+        const full = zeroLeaf(amounts);
+        const proof = new Cell({
+            bits: full.bits,
+            refs: [pruneRef(amounts, 1), full.refs[1]],
+        });
+        const accounts = loadShardAccounts(
+            wrap(proof, 91, amounts).beginParse(),
+        );
+        const value = accounts.get(0n)!;
+        expect(value.depthBalanceInfo.balance.other?.get(0)).toBe(17n);
+        expect(() => serialize(accounts)).toThrow(/pruned account balance/);
+        value.depthBalanceInfo.balance.other =
+            value.shardAccount.account!.storage.balance.other;
+        expect(serialize(accounts).equals(wrap(full, 91, amounts))).toBe(true);
+    });
+
+    it("rejects amounts lost inside Account and accepts a complete replacement", () => {
+        const amounts = pair(17n);
+        const full = zeroLeaf(amounts);
+        const proof = new Cell({
+            bits: full.bits,
+            refs: [amounts, pruneRef(full.refs[1], 0)],
+        });
+        const accounts = loadShardAccounts(
+            wrap(proof, 91, amounts).beginParse(),
+        );
+        expect(() => serialize(accounts)).toThrow(/pruned account balance/);
+        const expected = wrap(full, 91, amounts);
+        accounts.get(0n)!.shardAccount.account = loadShardAccounts(
+            expected.beginParse(),
+        ).get(0n)!.shardAccount.account;
+        expect(serialize(accounts).equals(expected)).toBe(true);
+    });
+
+    it("recomputes pruned fork totals when all leaf amounts are known", () => {
+        const amounts = pair(17n);
+        const full = twoAccounts(
+            leaf(beginCell().storeUint(0, 2), 0n, 10, amounts),
+            leaf(beginCell().storeUint(0, 2), 1n, 20),
+            30,
+            amounts,
+        );
+        const proof = wrap(pruneRef(full.refs[0], 2), 30, pruned(amounts));
+        const accounts = loadShardAccounts(proof.beginParse());
+        expect(serialize(accounts).equals(full)).toBe(true);
+    });
+
     it("reads a pruned view without treating visible leaves as the whole shard", () => {
-        const pruned = beginCell()
-            .storeUint(1, 8)
-            .storeUint(1, 8)
-            .storeUint(0, 256 + 16)
-            .endCell({ exotic: true });
+        const omitted = pruned(leaf(beginCell().storeUint(0, 2), 1n, 20));
         const slice = twoAccounts(
             leaf(beginCell().storeUint(0, 2), 0n, 10),
-            pruned,
+            omitted,
             30,
         ).beginParse();
         const accounts = loadShardAccounts(slice);
@@ -188,7 +294,7 @@ describe("ShardAccounts", () => {
 
         const hidden = beginCell()
             .storeBit(1)
-            .storeRef(pruned)
+            .storeRef(omitted)
             .storeUint(0, 5)
             .storeCoins(30)
             .storeBit(0)
