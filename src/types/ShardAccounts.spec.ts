@@ -40,7 +40,7 @@ function leaf(
     id: bigint,
     coins: number,
     other?: Cell,
-    data?: Cell,
+    state?: Builder,
 ) {
     const account = beginCell()
         .storeUint(0b1100, 4) // account$1, addr_std$10, no anycast
@@ -50,8 +50,8 @@ function leaf(
         .storeUint(7, 64)
         .storeCoins(coins)
         .storeMaybeRef(other);
-    if (data) {
-        account.storeUint(0b100010, 6).storeRef(data); // active with only StateInit.data
+    if (state) {
+        account.storeBuilder(state);
     } else {
         account.storeUint(0, 2);
     }
@@ -65,9 +65,9 @@ function leaf(
         .endCell();
 }
 
-function zeroLeaf(other?: Cell, data?: Cell) {
+function zeroLeaf(other?: Cell, state?: Builder) {
     const label = beginCell().storeUint(0b110, 3).storeUint(256, 9);
-    return leaf(label, 0n, 91, other, data);
+    return leaf(label, 0n, 91, other, state);
 }
 
 function wrap(root: Cell | Builder, coins: number, other?: Cell) {
@@ -102,6 +102,40 @@ function pair(amount: bigint) {
         .storeRef(beginCell().storeUint(0, 2).storeVarUint(amount, 5))
         .storeRef(beginCell().storeUint(0, 2).storeVarUint(13, 5))
         .endCell();
+}
+
+function libraryPair() {
+    // Two SimpleLib leaves at keys 0 and 1, each with a public bit and a root.
+    const left = beginCell()
+        .storeUint(0, 2)
+        .storeBit(1)
+        .storeRef(beginCell().storeUint(11, 8));
+    const right = beginCell()
+        .storeUint(0, 2)
+        .storeBit(0)
+        .storeRef(beginCell().storeUint(22, 8));
+    return beginCell()
+        .storeUint(0b110, 3)
+        .storeUint(255, 9)
+        .storeRef(left)
+        .storeRef(right)
+        .endCell();
+}
+
+function withLibraries(libraries: Cell) {
+    const state = beginCell()
+        .storeUint(0b100101, 6) // active, code and libraries
+        .storeRef(beginCell().storeUint(42, 8))
+        .storeRef(libraries);
+    return wrap(zeroLeaf(undefined, state), 91);
+}
+
+function activeState(accounts: Dictionary<bigint, ShardAccountRef>) {
+    const state = accounts.get(0n)?.shardAccount.account?.storage.state;
+    if (state?.type !== "active") {
+        throw new Error("Expected an active account");
+    }
+    return state.state;
 }
 
 describe("ShardAccounts", () => {
@@ -225,8 +259,41 @@ describe("ShardAccounts", () => {
 
     it("retains a pruned StateInit.data reference in a known account", () => {
         const data = pruned(beginCell().storeUint(123, 32).endCell());
-        const proof = wrap(zeroLeaf(undefined, data), 91);
+        const state = beginCell().storeUint(0b100010, 6).storeRef(data);
+        const proof = wrap(zeroLeaf(undefined, state), 91);
         const accounts = loadShardAccounts(proof.beginParse());
+        expect(serialize(accounts).equals(proof)).toBe(true);
+    });
+
+    it.each([
+        "root",
+        "branch",
+    ])("requires replacement of a pruned library dictionary %s", (part) => {
+        const libraries = libraryPair();
+        const expected = withLibraries(libraries);
+        const proof = withLibraries(
+            part === "root" ? pruned(libraries) : pruneRef(libraries, 1),
+        );
+        const accounts = loadShardAccounts(proof.beginParse());
+        const state = activeState(accounts);
+        expect(state.libraries?.size).toBe(part === "root" ? undefined : 1);
+        expect(() => serialize(accounts)).toThrow(/pruned account libraries/);
+
+        const complete = loadShardAccounts(expected.beginParse());
+        state.libraries = activeState(complete).libraries;
+        expect(serialize(accounts).equals(expected)).toBe(true);
+    });
+
+    it("preserves a pruned SimpleLib.root when all library keys are visible", () => {
+        const libraries = libraryPair();
+        const proof = withLibraries(
+            new Cell({
+                bits: libraries.bits,
+                refs: [pruneRef(libraries.refs[0], 0), libraries.refs[1]],
+            }),
+        );
+        const accounts = loadShardAccounts(proof.beginParse());
+        expect(activeState(accounts).libraries?.size).toBe(2);
         expect(serialize(accounts).equals(proof)).toBe(true);
     });
 

@@ -7,6 +7,7 @@
  */
 
 import { beginCell, Builder } from "../boc/Builder";
+import { Cell } from "../boc/Cell";
 import { Slice } from "../boc/Slice";
 import { Dictionary, DictionaryValue } from "../dict/Dictionary";
 import { parseDict } from "../dict/parseDict";
@@ -22,6 +23,7 @@ import {
     ShardAccount,
     storeShardAccount,
 } from "./ShardAccount";
+import { StateInit } from "./StateInit";
 
 // Source: https://github.com/ton-blockchain/ton/blob/24dc184a2ea67f9c47042b4104bbb4d82289fac1/crypto/block/block.tlb#L261
 // _ (HashmapAugE 256 ShardAccount DepthBalanceInfo) = ShardAccounts;
@@ -32,14 +34,47 @@ export type ShardAccountRef = {
 };
 
 const prunedAccounts = new WeakSet<ShardAccount>();
+const partialLibraries = new WeakSet<
+    StateInit | NonNullable<StateInit["libraries"]>
+>();
+
+function hasPrunedLibraryKeys(root: Cell): boolean {
+    // Forks have two children. A leaf's only reference is SimpleLib.root,
+    // which the codec preserves even when the value itself is pruned.
+    return (
+        root.isExotic ||
+        (root.level() > 0 &&
+            root.refs.length === 2 &&
+            root.refs.some(hasPrunedLibraryKeys))
+    );
+}
+
+function trackPrunedLibraries(account: Cell, state: StateInit) {
+    // The active Account ends in StateInit.library, a bit and optional final ref.
+    const { bits, refs } = account;
+    if (
+        bits.at(bits.length - 1) &&
+        hasPrunedLibraryKeys(refs[refs.length - 1])
+    ) {
+        partialLibraries.add(state);
+        if (state.libraries) {
+            partialLibraries.add(state.libraries);
+        }
+    }
+}
 
 export const ShardAccountRefValue: DictionaryValue<ShardAccountRef> = {
     parse: (cs: Slice) => {
         const depthBalanceInfo = loadDepthBalanceInfo(cs);
-        const pruned = cs.preloadRef().isExotic;
+        const accountRef = cs.preloadRef();
         const shardAccount = loadShardAccount(cs);
-        if (pruned) {
+        if (accountRef.isExotic) {
             prunedAccounts.add(shardAccount);
+        } else if (accountRef.level() > 0) {
+            const state = shardAccount.account?.storage.state;
+            if (state?.type === "active") {
+                trackPrunedLibraries(accountRef, state.state);
+            }
         }
         return {
             depthBalanceInfo,
@@ -64,6 +99,13 @@ export const ShardAccountRefValue: DictionaryValue<ShardAccountRef> = {
                 hasPrunedBalance(shardAccount.account.storage.balance))
         ) {
             throw new Error("Cannot store a pruned account balance");
+        }
+        const state = shardAccount.account?.storage.state;
+        if (
+            state?.type === "active" &&
+            partialLibraries.has(state.state.libraries ?? state.state)
+        ) {
+            throw new Error("Cannot store pruned account libraries");
         }
         builder.store(storeDepthBalanceInfo(depthBalanceInfo));
         builder.store(storeShardAccount(shardAccount));
