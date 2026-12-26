@@ -18,6 +18,8 @@ import { beginCell } from "./Builder";
 import { Cell } from "./Cell";
 import { readString } from "./utils/strings";
 
+const sourceCell = Symbol("sourceCell");
+
 /**
  * Slice is a class that allows to read cell data
  */
@@ -25,19 +27,20 @@ export class Slice {
     private _reader: BitReader;
     private _refs: Cell[];
     private _refsOffset: number;
-    readonly #source?: Cell;
+    private readonly [sourceCell]?: Cell;
 
     /** @internal Cell.beginParse has already checked the cell type. */
     constructor(cell: Cell);
     constructor(reader: BitReader, refs: Cell[]);
     constructor(src: BitReader | Cell, refs?: Cell[]) {
-        if ("bits" in src) {
-            this.#source = src;
-            this._reader = new BitReader(src.bits);
-            this._refs = src.refs;
+        if (refs !== undefined) {
+            this._reader = (src as BitReader).clone();
+            this._refs = [...refs];
         } else {
-            this._reader = src.clone();
-            this._refs = [...refs!];
+            const cell = src as Cell;
+            this[sourceCell] = cell;
+            this._reader = new BitReader(cell.bits);
+            this._refs = cell.refs;
         }
         this._refsOffset = 0;
     }
@@ -540,7 +543,7 @@ export class Slice {
      * Convert slice to cell
      */
     asCell() {
-        const source = this.#source;
+        const source = this[sourceCell];
         if (
             source &&
             !source.isExotic &&
@@ -568,7 +571,7 @@ export class Slice {
      * @returns cloned slice
      */
     clone(fromStart: boolean = false): Slice {
-        const source = this.#source;
+        const source = this[sourceCell];
         let copy: Slice;
         if (source) {
             copy = new Slice(source);

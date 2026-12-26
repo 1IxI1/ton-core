@@ -8,7 +8,19 @@
 
 import { beginCell, Builder } from "../boc/Builder";
 import { Cell } from "../boc/Cell";
+import { Slice } from "../boc/Slice";
 import { parseDict } from "./parseDict";
+
+// Snapshot the entire input cell and both cursors, without serializing private
+// caches. The remaining cell also covers the exact bits and refs of the value.
+function describeValue(src: Slice) {
+    return {
+        source: src.clone(true).asCell().toBoc().toString("base64"),
+        offsetBits: src.offsetBits,
+        offsetRefs: src.offsetRefs,
+        value: src.asCell().toBoc().toString("base64"),
+    };
+}
 
 function storeBits(builder: Builder, src: string) {
     for (let s of src) {
@@ -51,7 +63,7 @@ describe("parseDict", () => {
                 ),
             )
             .endCell();
-        let loaded = parseDict(root.beginParse(), 256, (src) => src);
+        let loaded = parseDict(root.beginParse(), 256, describeValue);
         expect(loaded).toMatchSnapshot();
     });
 
@@ -61,7 +73,7 @@ describe("parseDict", () => {
             "base64",
         );
         const cs = Cell.fromBoc(dict)[0].beginParse();
-        let loaded = parseDict(cs.loadRef().beginParse(), 256, (src) => src);
+        let loaded = parseDict(cs.loadRef().beginParse(), 256, describeValue);
         expect(loaded).toMatchSnapshot();
     });
 });

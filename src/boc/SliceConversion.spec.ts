@@ -48,6 +48,24 @@ describe("Slice conversion and cloning", () => {
         expect(refs.loadUint(4)).toBe(10);
     });
 
+    it("accepts a reader subclass with a bits property and a nonzero offset", () => {
+        class Reader extends BitReader {
+            readonly bits = cell.bits;
+        }
+        const reader = new Reader(cell.bits, 1);
+        const slice = new Slice(reader, [first]);
+        expect(slice.offsetBits).toBe(1);
+        expect(slice.loadUint(3)).toBe(2);
+        expect(slice.loadRef()).toBe(first);
+        slice.endParse();
+    });
+
+    it("allows a transparent proxy around the cursor", () => {
+        const proxy = new Proxy(cell.beginParse(), {});
+        expect(proxy.asCell()).toBe(cell);
+        expect(proxy.clone().asCell()).toBe(cell);
+    });
+
     it("keeps the original and both kinds of clone independent", () => {
         const slice = cell.beginParse();
         slice.loadMaybeRef();
