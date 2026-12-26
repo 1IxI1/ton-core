@@ -44,11 +44,13 @@ describe("StateInit libraries", () => {
         jest.isolateModules(() => {
             const other =
                 require("./StateInit") as typeof import("./StateInit");
-            const entry = other
-                .loadStateInit(cell.beginParse())
-                .libraries?.get(key);
+            const init = other.loadStateInit(cell.beginParse());
+            const entry = init.libraries?.get(key);
             expect(entry?.public).toBe(true);
             expect(entry?.root.equals(root)).toBe(true);
+            expect(
+                beginCell().store(storeStateInit(init)).endCell().toBoc(),
+            ).toEqual(cell.toBoc());
         });
     });
 

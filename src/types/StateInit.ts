@@ -50,11 +50,9 @@ export function loadStateInit(slice: Slice): StateInit {
     const libraryRoot = slice.loadMaybeRef();
     const libraries =
         libraryRoot && !libraryRoot.isExotic
-            ? Dictionary.loadDirect(
-                  libraryKey,
-                  SimpleLibraryValue,
-                  libraryRoot.beginParse(),
-              )
+            ? libraryRoot
+                  .beginParse()
+                  .loadDictDirect(libraryKey, SimpleLibraryValue)
             : undefined;
 
     return {
