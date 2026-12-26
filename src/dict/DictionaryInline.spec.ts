@@ -20,6 +20,13 @@ describe("Inline dictionary values", () => {
             expect(Other.load(k, v, wrapper.beginParse()).get(0)).toBe(42);
             expect(Other.load(k, v, wrapper).get(0)).toBe(42);
             expect(Other.loadDirect(k, v, wrapper.refs[0]).get(0)).toBe(42);
+            const inline = beginCell()
+                .storeDictDirect(one)
+                .storeBit(true)
+                .asSlice();
+            expect(inline.loadDictDirect(k, v).get(0)).toBe(42);
+            expect(inline.loadBit()).toBe(true);
+            inline.endParse();
         });
     });
 

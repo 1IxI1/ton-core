@@ -37,7 +37,8 @@ export type DictionaryValue<V> = {
     parse(src: Slice): V;
 };
 
-const parseInline = Symbol("parseInline");
+// A slice and its value codec can come from different copies of the SDK.
+const parseInline = Symbol.for("@ton/core.Dictionary.parseInline.v1");
 type ValueParser<V> = DictionaryValue<V>["parse"] & {
     [parseInline]?: (src: Slice) => V;
 };
