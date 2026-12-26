@@ -9,7 +9,7 @@
 import { inspectSymbol } from "../inspect";
 import { BitString } from "./BitString";
 import { CellType } from "./CellType";
-import { createSlice } from "./Slice";
+import { Slice } from "./Slice";
 import { LevelMask } from "./cell/LevelMask";
 import { resolveExotic } from "./cell/resolveExotic";
 import { wonderCalculator } from "./cell/wonderCalculator";
@@ -72,7 +72,7 @@ export class Cell {
             bits = opts.bits;
         }
 
-        // Each cell needs its own refs array: slices use its identity to find their source.
+        // Resolve refs
         let refs: Cell[] = [];
         if (opts && opts.refs) {
             refs = [...opts.refs];
@@ -145,7 +145,7 @@ export class Cell {
         if (this.isExotic && !allowExotic) {
             throw new Error("Exotic cells cannot be parsed");
         }
-        return createSlice(this);
+        return new Slice(this);
     };
 
     /**
