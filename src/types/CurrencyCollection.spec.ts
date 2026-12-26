@@ -18,6 +18,10 @@ describe("CurrencyCollection", () => {
                 require("./CurrencyCollection") as typeof import("./CurrencyCollection");
             const value = other.loadCurrencyCollection(cell.beginParse());
             expect(value.other?.get(7)).toBe(42n);
+            const copy = beginCell()
+                .store(storeCurrencyCollection(value))
+                .endCell();
+            expect(copy.toBoc()).toEqual(cell.toBoc());
         });
     });
 

@@ -31,11 +31,9 @@ export function loadCurrencyCollection(slice: Slice): CurrencyCollection {
     if (!root || root.isExotic) {
         return { coins };
     }
-    const other = Dictionary.loadDirect(
-        extraCurrencyKey,
-        extraCurrencyValue,
-        root.beginParse(),
-    );
+    const data = root.beginParse();
+    const other = data.loadDictDirect(extraCurrencyKey, extraCurrencyValue);
+    data.endParse();
     return other.size === 0 ? { coins } : { other, coins };
 }
 
